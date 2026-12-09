@@ -9,14 +9,12 @@ import {
   MAX_ACTIVE_NODES,
   MAX_MEMORY_BASE,
   RELIC_CATALOG,
-  RELIC_POOL,
   SEA_WEATHER_EVENTS,
   SHOP_ITEMS,
   DEVIL_FRUIT_CATALOG,
   ENDGAME_GOALS,
   FLASH_BOUNTY_TEMPLATES,
   FUNNY_ACHIEVEMENTS,
-  FUNNY_WANTED_TITLES,
   UNIFIED_TITLES_AND_ACHIEVEMENTS,
   STORAGE_KEY,
   SUPPLY_COOLDOWN_MS,
@@ -51,6 +49,87 @@ import {
 } from "./geo.js";
 import { clearActiveMinigame, startRandomMinigame } from "./minigames.js";
 
+const BUSTER_CALL_COOLDOWN_MS = 18 * 60 * 1000;
+let lastRandomBusterCallAt = 0;
+
+function exportSaveCsv() {
+  const payload = exportSaveData();
+  const rows = [
+    "clave,valor",
+    `berries,${state.berries || 0}`,
+    `openedCount,${state.openedCount || 0}`,
+    `enemiesWonCount,${state.enemiesWonCount || 0}`,
+    `streakCount,${state.streakCount || 0}`,
+    `bestStreak,${state.bestStreak || 0}`,
+    `bestSingleLoot,${state.bestSingleLoot || 0}`,
+    `daysPlayed,${state.daysPlayed || 1}`,
+    `dailyStreak,${state.dailyStreak || 1}`,
+    `lastPlayDay,"${String(state.lastPlayDay || "").replaceAll('"', '""')}"`,
+    `dailyBonusClaimedDay,"${String(state.dailyBonusClaimedDay || "").replaceAll('"', '""')}"`,
+    `lastTreasureChainDay,"${String(state.lastTreasureChainDay || "").replaceAll('"', '""')}"`,
+    `lootBonusPct,${state.lootBonusPct || 0}`,
+    `magnetCharges,${state.magnetCharges || 0}`,
+    `doubleLootCharges,${state.doubleLootCharges || 0}`,
+    `shield,${state.inventory?.shield || 0}`,
+    `magnet,${state.inventory?.magnet || 0}`,
+    `compass,${state.inventory?.compass || 0}`,
+    `rum,${state.inventory?.rum || 0}`,
+    `equippedTitleId,"${String(state.equippedTitleId || "ut_grumete").replaceAll('"', '""')}"`,
+    `pointerStyleId,"${String(state.pointerStyleId || "compass_gold").replaceAll('"', '""')}"`,
+    `json_b64,"${btoa(unescape(encodeURIComponent(JSON.stringify(payload))))}"`
+  ];
+  return rows.join("\n");
+}
+
+function importSaveCsv(csvText) {
+  const lines = String(csvText || "")
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return false;
+
+  const b64Line = lines.find(l => l.startsWith("json_b64,"));
+  if (b64Line) {
+    const rawB64 = b64Line.slice("json_b64,".length).trim().replace(/^"|"$/g, "").replaceAll('""', '"');
+    const jsonStr = decodeURIComponent(escape(atob(rawB64)));
+    return applyLoadedSave(JSON.parse(jsonStr));
+  }
+
+  const mapVals = {};
+  for (let i = 1; i < lines.length; i++) {
+    const commaIdx = lines[i].indexOf(",");
+    if (commaIdx === -1) continue;
+    const k = lines[i].slice(0, commaIdx).trim();
+    const v = lines[i].slice(commaIdx + 1).trim().replace(/^"|"$/g, "").replaceAll('""', '"');
+    mapVals[k] = v;
+  }
+
+  const partialSave = {
+    berries: Number.isFinite(Number(mapVals.berries)) ? Number(mapVals.berries) : state.berries,
+    openedCount: Number.isFinite(Number(mapVals.openedCount)) ? Number(mapVals.openedCount) : state.openedCount,
+    enemiesWonCount: Number.isFinite(Number(mapVals.enemiesWonCount)) ? Number(mapVals.enemiesWonCount) : state.enemiesWonCount,
+    streakCount: Number.isFinite(Number(mapVals.streakCount)) ? Number(mapVals.streakCount) : state.streakCount,
+    bestStreak: Number.isFinite(Number(mapVals.bestStreak)) ? Number(mapVals.bestStreak) : state.bestStreak,
+    bestSingleLoot: Number.isFinite(Number(mapVals.bestSingleLoot)) ? Number(mapVals.bestSingleLoot) : state.bestSingleLoot,
+    daysPlayed: Number.isFinite(Number(mapVals.daysPlayed)) ? Number(mapVals.daysPlayed) : state.daysPlayed,
+    dailyStreak: Number.isFinite(Number(mapVals.dailyStreak)) ? Number(mapVals.dailyStreak) : state.dailyStreak,
+    lastPlayDay: mapVals.lastPlayDay || state.lastPlayDay,
+    dailyBonusClaimedDay: mapVals.dailyBonusClaimedDay || state.dailyBonusClaimedDay,
+    lastTreasureChainDay: mapVals.lastTreasureChainDay || state.lastTreasureChainDay,
+    lootBonusPct: Number.isFinite(Number(mapVals.lootBonusPct)) ? Number(mapVals.lootBonusPct) : state.lootBonusPct,
+    magnetCharges: Number.isFinite(Number(mapVals.magnetCharges)) ? Number(mapVals.magnetCharges) : state.magnetCharges,
+    doubleLootCharges: Number.isFinite(Number(mapVals.doubleLootCharges)) ? Number(mapVals.doubleLootCharges) : state.doubleLootCharges,
+    equippedTitleId: mapVals.equippedTitleId || state.equippedTitleId,
+    pointerStyleId: mapVals.pointerStyleId || state.pointerStyleId,
+    inventory: {
+      shield: Number.isFinite(Number(mapVals.shield)) ? Number(mapVals.shield) : (state.inventory?.shield || 0),
+      magnet: Number.isFinite(Number(mapVals.magnet)) ? Number(mapVals.magnet) : (state.inventory?.magnet || 0),
+      compass: Number.isFinite(Number(mapVals.compass)) ? Number(mapVals.compass) : (state.inventory?.compass || 0),
+      rum: Number.isFinite(Number(mapVals.rum)) ? Number(mapVals.rum) : (state.inventory?.rum || 0)
+    }
+  };
+  return applyLoadedSave(partialSave);
+}
 
 function getFunnyNickname() {
   const eq = getEquippedTitleObj();
@@ -179,12 +258,21 @@ function triggerBusterCall() {
   updateHud();
   saveProgress();
   playFeedback("trap");
-  showToast("🚨 ¡BUSTER CALL! ¡Han caído 2 patrullas extra con botín x1.25 durante 4 min!");
+  showToast("🚨 ¡BUSTER CALL ALEATORIO! ¡2 patrullas extra con botín x1.25 durante 4 min!");
+}
+
+function maybeTriggerRandomBusterCall() {
+  const now = Date.now();
+  if (state.busterCallUntil && now < state.busterCallUntil) return;
+  if (now - lastRandomBusterCallAt < BUSTER_CALL_COOLDOWN_MS) return;
+  if (Math.random() < 0.16) {
+    lastRandomBusterCallAt = now;
+    triggerBusterCall();
+  }
 }
 
 function triggerDenDenMushiFlash() {
   if (state.flashBounty && Date.now() < state.flashBounty.expiresAt && !state.flashBounty.completed) {
-    showToast(`📞 Puru puru... ¡Ya tienes encargo activo: ${state.flashBounty.title}!`);
     return;
   }
   const tpl = FLASH_BOUNTY_TEMPLATES[Math.floor(Math.random() * FLASH_BOUNTY_TEMPLATES.length)];
@@ -201,7 +289,7 @@ function triggerDenDenMushiFlash() {
   };
   playFeedback("ping");
   saveProgress();
-  showToast(`📞 ¡Puru puru puru! Encargo flash (3 min): ${tpl.desc} (+${tpl.reward} 💰)`);
+  showToast(`📞 ¡Puru puru puru! Encargo aleatorio (3 min): ${tpl.desc} (+${tpl.reward} 💰)`);
 }
 
 function tryCollectDevilFruit(chest) {
@@ -698,21 +786,33 @@ function spawnChainNextStep(fromLat, fromLon, nextStep, totalSteps, rewardBonus)
   showToast(`🗺️ Cadena (${nextStep}/${totalSteps}): ${state.activeChain.clue}`);
 }
 
-function startTreasureChain() {
+function canStartDailyTreasureChain() {
+  syncDailyTracker();
+  const today = getLocalDayKey();
+  return state.lastTreasureChainDay !== today;
+}
+
+function startTreasureChain(fromShop = false) {
   if (state.activeChain && state.chests.some(c => c.id === state.activeChain.chestId && !c.opened)) {
     state.selectedChestId = state.activeChain.chestId;
     const target = state.chests.find(c => c.id === state.activeChain.chestId);
     if (target) map.panTo([target.lat, target.lon]);
     updateHud();
-    showToast("Ya tienes una búsqueda en cadena activa");
-    return;
+    showToast("Ya tienes la búsqueda del tesoro de hoy activa");
+    return true;
   }
+  if (!canStartDailyTreasureChain()) {
+    showToast("Solo puedes hacer 1 búsqueda del tesoro al día · Vuelve mañana");
+    return false;
+  }
+  state.lastTreasureChainDay = getLocalDayKey();
   const totalSteps = 3;
-  const rewardBonus = 180;
+  const rewardBonus = fromShop ? 220 : 180;
   spawnChainNextStep(state.lat, state.lon, 1, totalSteps, rewardBonus);
   const firstNode = state.chests.find(c => c.id === state.activeChain?.chestId);
   if (firstNode) map.panTo([firstNode.lat, firstNode.lon]);
   saveProgress();
+  return true;
 }
 
 function lowerWantedProfile() {
@@ -1150,11 +1250,15 @@ function buyShopEntry(entryId) {
     showToast("¡Ha aparecido un Cofre de Oro cerca!");
   } else if (entry.type === "chain_start") {
     if (state.activeChain && state.chests.some(c => c.id === state.activeChain.chestId && !c.opened)) {
-      showToast("Ya tienes una búsqueda en cadena activa");
+      showToast("Ya tienes la búsqueda del tesoro de hoy activa");
+      return;
+    }
+    if (!canStartDailyTreasureChain()) {
+      showToast("Ya iniciaste la búsqueda del tesoro de hoy · Vuelve mañana");
       return;
     }
     state.berries -= entry.price;
-    startTreasureChain();
+    startTreasureChain(true);
     saveProgress();
     updateHud();
     closeSheet();
@@ -1508,6 +1612,7 @@ modalBackdrop.addEventListener("click", e => {
 });
 
 function renderMissionsSheet() {
+  syncDailyTracker();
   const rows = state.missions.map(m => {
     const pct = Math.min(100, Math.round((m.progress / m.target) * 100));
     const ready = !m.claimed && m.progress >= m.target;
@@ -1526,9 +1631,16 @@ function renderMissionsSheet() {
     `;
   }).join("");
 
-  const dailyReady = state.dailyBonusClaimedDay !== getLocalDayKey();
-  const streakBonus = Math.min(5, state.dailyStreak || 1) * 60;
-  const dailyReward = 180 + streakBonus;
+  const chainActive = Boolean(state.activeChain && state.chests.some(c => c.id === state.activeChain.chestId && !c.opened));
+  const chainAvailableToday = canStartDailyTreasureChain();
+  const chainBtnText = chainActive
+    ? "Ver marca"
+    : (chainAvailableToday ? "Iniciar (1/día)" : "Hecha hoy");
+  const chainSubText = chainActive
+    ? `Paso ${state.activeChain.step}/${state.activeChain.totalSteps}: ${state.activeChain.clue}`
+    : (chainAvailableToday
+        ? "Disponible 1 vez al día: cadena de 3 pasos con pista y cofre final dorado."
+        : "Ya completaste o iniciaste la búsqueda del tesoro de hoy. Vuelve mañana.");
 
   const claimedSet = new Set(state.claimedEndgameIds || []);
   const endgameRows = ENDGAME_GOALS.map(g => {
@@ -1553,32 +1665,37 @@ function renderMissionsSheet() {
 
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin: 0;">Misiones, Días y Objetivos Endgame</h3>
+      <h3 style="margin: 0;">Misiones y Búsqueda del Tesoro</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
     </div>
     <div class="card-row" style="border-color:rgba(251,191,36,0.45);background:rgba(251,191,36,0.08);">
       <div>
-        <div class="card-title">📅 Días jugados: ${state.daysPlayed} · Racha diaria: ${state.dailyStreak}d</div>
-        <div class="card-sub">${dailyReady
-          ? `Bonus de hoy listo: +${dailyReward} Berries`
-          : "Bonus diario de hoy ya cobrado · Vuelve mañana"
-        }</div>
+        <div class="card-title">🗺️ Búsqueda del Tesoro Diaria (1 por día)</div>
+        <div class="card-sub">${chainSubText}</div>
       </div>
-      <button class="btn-gold" ${!dailyReady ? "disabled" : ""} onclick="claimDailyBonus()">${dailyReady ? `Cobrar +${dailyReward} 💰` : "Cobrado hoy"}</button>
+      <button class="btn-gold" ${(!chainActive && !chainAvailableToday) ? "disabled" : ""} onclick="startTreasureChain(false)">${chainBtnText}</button>
     </div>
     <div class="card-sub" style="margin-top:0;margin-bottom:12px;">
-      Victorias: <strong>${state.enemiesWonCount}</strong> · Racha: <strong>${state.streakCount}</strong> (Récord: <strong>${state.bestStreak || 0}</strong>) · Botín máx.: <strong>${(state.bestSingleLoot || 0).toLocaleString("es-ES")}</strong> 💰 · Cadenas: <strong>${state.chainsCompleted}</strong> · Despertares ✨: <strong>${(state.collectedCrew || []).filter(c => c.shiny).length}</strong>
+      Victorias: <strong>${state.enemiesWonCount}</strong> · Racha: <strong>${state.streakCount}</strong> (Récord: <strong>${state.bestStreak || 0}</strong>) · Cadenas completadas: <strong>${state.chainsCompleted}</strong>
     </div>
     ${rows}
-    <div class="section-label">Objetivos Endgame (${claimedSet.size}/${ENDGAME_GOALS.length})</div>
-    ${endgameRows}
+    <details class="accordion-box">
+      <summary>🏆 Objetivos Endgame (${claimedSet.size}/${ENDGAME_GOALS.length})</summary>
+      <div class="accordion-body">
+        ${endgameRows}
+      </div>
+    </details>
   `);
 }
 
 function renderInventorySheet() {
+  syncDailyTracker();
   const wanted = getWantedTier();
   const ownedCrew = state.collectedCrew || [];
   const crewBonusPct = Math.min(20, ownedCrew.length * 2);
+  const dailyReady = state.dailyBonusClaimedDay !== getLocalDayKey();
+  const streakBonus = Math.min(5, state.dailyStreak || 1) * 60;
+  const dailyReward = 180 + streakBonus;
 
   const consumableHtml = Object.values(ITEM_CATALOG).map(it => {
     const qty = state.inventory[it.id] || 0;
@@ -1641,35 +1758,38 @@ function renderInventorySheet() {
     `;
   }).join("");
 
+  const fruitsHtml = DEVIL_FRUIT_CATALOG.map(df => {
+    const ownedDf = (state.devilFruits || []).find(x => x.id === df.id);
+    const srcNames = df.sources.map(s => ({ wood: "Madera", silver: "Plata", gold: "Oro", cursed: "Maldito", enemy: "Enemigo" }[s] || s)).join(", ");
+    return `
+      <div class="card-row" style="opacity:${ownedDf ? "1" : "0.62"};">
+        <div>
+          <div class="card-title">${ownedDf ? df.emoji : "❓"} ${ownedDf ? df.name : "Fruta por descubrir"} ${ownedDf?.awakened ? '<span class="badge badge-gold">✨ Despertada</span>' : (ownedDf ? `<span class="badge badge-silver">x${ownedDf.count || 1}</span>` : "")}</div>
+          <div class="card-sub">${df.rarity} · Sale en: <strong>${srcNames}</strong> · ${df.perk}</div>
+        </div>
+        <span class="badge ${ownedDf ? "badge-gold" : "badge-wood"}">${ownedDf ? "En álbum" : "Pendiente"}</span>
+      </div>
+    `;
+  }).join("");
+
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin: 0;">Bitácora, Compendio y Días</h3>
+      <h3 style="margin: 0;">Equipo del Día</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
     </div>
+
     <div class="card-row" style="border-color:rgba(251,191,36,0.45);background:rgba(251,191,36,0.08);">
       <div>
-        <div class="card-title">📅 Día ${state.daysPlayed} · Racha diaria: ${state.dailyStreak}d · ${wanted.emoji} ${wanted.title}</div>
-        <div class="card-sub">Apodo: <strong style="color:#fde68a;">"${getFunnyNickname()}"</strong> · Cartel: <strong>${(wanted.bounty / 1000000).toFixed(0)}M</strong> · Compendio: <strong>${ownedCrew.length}/${CREW_DEX_POOL.length}</strong> (+${crewBonusPct}% botín)</div>
+        <div class="card-title">📅 Día ${state.daysPlayed} · Racha: ${state.dailyStreak}d · ${wanted.emoji} ${wanted.title}</div>
+        <div class="card-sub">Apodo: <strong style="color:#fde68a;">"${getFunnyNickname()}"</strong> · ${dailyReady ? `Bonus diario disponible: +${dailyReward} 💰` : "Bonus diario de hoy cobrado"}</div>
       </div>
-      <button class="btn-secondary" onclick="lowerWantedProfile()">🕶️ Bajar perfil (120💰)</button>
+      <button class="btn-gold" ${!dailyReady ? "disabled" : ""} onclick="claimDailyBonus()">${dailyReady ? `Cobrar +${dailyReward} 💰` : "Cobrado hoy"}</button>
     </div>
-    <div class="card-row">
-      <div>
-        <div class="card-title">🗺️ Búsqueda del Tesoro en Cadena</div>
-        <div class="card-sub">${state.activeChain
-          ? `Paso ${state.activeChain.step}/${state.activeChain.totalSteps}: ${state.activeChain.clue}`
-          : "Inicia una cadena de 3 pasos con pista y cofre final dorado."
-        }</div>
-      </div>
-      <button class="btn-gold" onclick="startTreasureChain()">${state.activeChain ? "Ver marca" : "Iniciar cadena"}</button>
-    </div>
-    <div class="section-label">Compendio de tripulación y emblemas (${ownedCrew.length}/${CREW_DEX_POOL.length})</div>
-    ${dexHtml}
-    <div class="section-label">Objetos y consumibles</div>
-    ${consumableHtml}
+
     <div class="section-label">Territorios conquistados (${(state.territories || []).length})</div>
     <div class="control-row" style="margin-top:0;margin-bottom:10px;">
       <button class="btn-gold" onclick="collectTerritoryIncome()">Cobrar tributo de zonas</button>
+      <button class="btn-secondary" onclick="lowerWantedProfile()">🕶️ Bajar perfil (120💰)</button>
     </div>
     ${(state.territories || []).length
       ? state.territories.map(t => {
@@ -1678,86 +1798,105 @@ function renderInventorySheet() {
         }).join("")
       : `<p class="card-sub">Gana un encuentro para conquistar tu primer territorio.</p>`
     }
-    <div class="section-label">Colección de Frutas del Diablo (${(state.devilFruits || []).length}/${DEVIL_FRUIT_CATALOG.length}) · +${getDevilFruitBonuses().lootBonusPct}% botín · -${getDevilFruitBonuses().penaltyReductionPct}% caída</div>
-    ${DEVIL_FRUIT_CATALOG.map(df => {
-      const ownedDf = (state.devilFruits || []).find(x => x.id === df.id);
-      const srcNames = df.sources.map(s => ({ wood: "Madera", silver: "Plata", gold: "Oro", cursed: "Maldito", enemy: "Enemigo" }[s] || s)).join(", ");
-      return `
-        <div class="card-row" style="opacity:${ownedDf ? "1" : "0.62"};">
-          <div>
-            <div class="card-title">${ownedDf ? df.emoji : "❓"} ${ownedDf ? df.name : "Fruta por descubrir"} ${ownedDf?.awakened ? '<span class="badge badge-gold">✨ Despertada</span>' : (ownedDf ? `<span class="badge badge-silver">x${ownedDf.count || 1}</span>` : "")}</div>
-            <div class="card-sub">${df.rarity} · Sale en: <strong>${srcNames}</strong> · ${df.perk}</div>
-          </div>
-          <span class="badge ${ownedDf ? "badge-gold" : "badge-wood"}">${ownedDf ? "En álbum" : "Pendiente"}</span>
+
+    <div class="section-label">Objetos y consumibles</div>
+    ${consumableHtml}
+
+    <details class="accordion-box">
+      <summary>⚓ Emblemas y Tripulación (${ownedCrew.length}/${CREW_DEX_POOL.length} · +${crewBonusPct}% botín)</summary>
+      <div class="accordion-body">
+        ${dexHtml}
+      </div>
+    </details>
+
+    <details class="accordion-box">
+      <summary>🍎 Colección de Frutas del Diablo (${(state.devilFruits || []).length}/${DEVIL_FRUIT_CATALOG.length})</summary>
+      <div class="accordion-body">
+        ${fruitsHtml}
+      </div>
+    </details>
+
+    <details class="accordion-box">
+      <summary>🏅 Títulos y Logros (${UNIFIED_TITLES_AND_ACHIEVEMENTS.filter(t => t.check(state)).length}/${UNIFIED_TITLES_AND_ACHIEVEMENTS.length})</summary>
+      <div class="accordion-body">
+        ${titlesUnifiedHtml}
+      </div>
+    </details>
+
+    <details class="accordion-box">
+      <summary>🏺 Álbum de Reliquias (${relicBonusesSummary.ownedCount}/${RELIC_CATALOG.length})</summary>
+      <div class="accordion-body">
+        ${relicsHtml}
+      </div>
+    </details>
+
+    <details class="accordion-box">
+      <summary>🧭 Rumbo, Clima, Filtro y Recuerdos (${(state.openedRecord || []).length}/${MAX_MEMORY_BASE})</summary>
+      <div class="accordion-body">
+        <div class="section-label" style="margin-top:0;">Filtro de objetivos en el mapa</div>
+        <div class="control-row" style="margin-top:0;margin-bottom:10px;">
+          ${Object.entries(MAP_NODE_FILTERS).map(([k, label]) =>
+            `<button class="icon-action-btn ${state.nodeFilter === k ? "is-active" : ""}" onclick="setNodeFilter('${k}')">🎯 ${label}</button>`
+          ).join("")}
         </div>
-      `;
-    }).join("")}
-    <div class="section-label">Títulos y Logros fusionados (${UNIFIED_TITLES_AND_ACHIEVEMENTS.filter(t => t.check(state)).length}/${UNIFIED_TITLES_AND_ACHIEVEMENTS.length}) · Equipado: "${getEquippedTitleObj().title}"</div>
-    ${titlesUnifiedHtml}
-    <div class="section-label">Álbum de Reliquias coleccionables (${relicBonusesSummary.ownedCount}/${RELIC_CATALOG.length}) · +${relicBonusesSummary.lootBonusPct}% botín · -${relicBonusesSummary.penaltyReductionPct}% caída</div>
-    ${relicsHtml}
-    <div class="section-label">Filtro de objetivos en el mapa</div>
-    <div class="control-row" style="margin-top:0;margin-bottom:10px;">
-      ${Object.entries(MAP_NODE_FILTERS).map(([k, label]) =>
-        `<button class="icon-action-btn ${state.nodeFilter === k ? "is-active" : ""}" onclick="setNodeFilter('${k}')">🎯 ${label}</button>`
-      ).join("")}
-    </div>
-    <div class="section-label">Rumbo del Log Pose y clima de ruta</div>
-    <div class="control-row" style="margin-top:0;margin-bottom:8px;">
-      ${Object.entries(LOGPOSE_MODES).map(([k, label]) =>
-        `<button class="icon-action-btn ${state.logPoseMode === k ? "is-active" : ""}" onclick="setLogPoseMode('${k}')">🧭 ${label}</button>`
-      ).join("")}
-    </div>
-    <div class="control-row" style="margin-top:0;margin-bottom:8px;">
-      <button class="icon-action-btn ${state.autoWeather ? "is-active" : ""}" onclick="toggleAutoWeather()">🌦️ Clima automático: ${state.autoWeather ? "ON" : "OFF"}</button>
-      <button class="btn-secondary" onclick="rotateWeatherManual()">🔄 Rotar clima ahora</button>
-    </div>
-    <div class="control-row" style="margin-top:0;margin-bottom:10px;">
-      ${SEA_WEATHER_EVENTS.map(w =>
-        `<button class="icon-action-btn ${state.weatherId === w.id ? "is-active" : ""}" onclick="setSeaWeather('${w.id}')">${w.emoji} ${w.name}</button>`
-      ).join("")}
-    </div>
-    <div class="section-label">Añadir monumento o punto clave aquí</div>
-    <div class="control-row" style="margin-top:0;margin-bottom:10px;">
-      <input id="customPoiNameInput" type="text" placeholder="Ej: Torre del Puerto, Mirador..." style="flex:1;min-width:160px;background:rgba(2,6,23,0.85);border:1px solid var(--border-glass);border-radius:11px;color:var(--text);padding:8px 10px;font-size:12px;" />
-      <button class="btn-gold" onclick="addCustomLandmarkHere()">+ Guardar punto</button>
-    </div>
-    <div class="section-label">Recuerdos de cofres y encuentros (${(state.openedRecord || []).length} / tope base ${MAX_MEMORY_BASE})</div>
-    <div class="control-row" style="margin-top:0;margin-bottom:8px;">
-      <button class="btn-secondary" onclick="toggleMemoryPins()">${showMemoryPins ? "Ocultar 📍" : "Mostrar 📍"}</button>
-      <button class="btn-secondary" onclick="refreshAreaLandmarks()">🏛️ Cachear monumentos</button>
-    </div>
-    <div class="control-row" style="margin-top:0;margin-bottom:10px;">
-      <button class="icon-action-btn ${memoryFilterMode === "all" ? "is-active" : ""}" onclick="setMemoryFilter('all')">Todos</button>
-      <button class="icon-action-btn ${memoryFilterMode === "pinned" ? "is-active" : ""}" onclick="setMemoryFilter('pinned')">📌 Fijados</button>
-      <button class="icon-action-btn ${memoryFilterMode === "landmark" ? "is-active" : ""}" onclick="setMemoryFilter('landmark')">🏛️ Destacados</button>
-    </div>
-    ${getFilteredMemories().length
-      ? getFilteredMemories().slice(0, 20).map((o) => {
-          const realIdx = (state.openedRecord || []).indexOf(o);
-          const hasCoords = typeof o.lat === "number" && typeof o.lon === "number";
-          const dateTxt = o.at
-            ? new Date(o.at).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
-            : "";
-          const badgeTxt = [
-            o.pinned ? "📌 Fijado" : "",
-            o.highlight ? `🏛️ ${o.highlightName || "Destacado"}` : ""
-          ].filter(Boolean).join(" · ");
-          return `
-            <div class="card-row">
-              <div>
-                <div class="card-title">✅ ${o.title}</div>
-                <div class="card-sub">${o.rarity}${dateTxt ? ` · ${dateTxt}` : ""}${badgeTxt ? `<br/><strong style="color:#fde68a;">${badgeTxt}</strong>` : ""}<br/>📍 ${formatMemoryCoords(o.lat, o.lon)}</div>
-              </div>
-              <div style="display:flex;gap:6px;align-items:center;">
-                <button class="icon-action-btn ${o.pinned ? "is-active" : ""}" title="Fijar recuerdo" onclick="togglePinMemory(${realIdx})">📌</button>
-                ${hasCoords ? `<button class="btn-secondary" onclick="focusMemoryLocation(${realIdx})">Ver en mapa</button>` : ""}
-              </div>
-            </div>
-          `;
-        }).join("")
-      : `<p class="card-sub">No hay recuerdos en este filtro.</p>`
-    }
+        <div class="section-label">Rumbo del Log Pose y clima de ruta</div>
+        <div class="control-row" style="margin-top:0;margin-bottom:8px;">
+          ${Object.entries(LOGPOSE_MODES).map(([k, label]) =>
+            `<button class="icon-action-btn ${state.logPoseMode === k ? "is-active" : ""}" onclick="setLogPoseMode('${k}')">🧭 ${label}</button>`
+          ).join("")}
+        </div>
+        <div class="control-row" style="margin-top:0;margin-bottom:8px;">
+          <button class="icon-action-btn ${state.autoWeather ? "is-active" : ""}" onclick="toggleAutoWeather()">🌦️ Clima automático: ${state.autoWeather ? "ON" : "OFF"}</button>
+          <button class="btn-secondary" onclick="rotateWeatherManual()">🔄 Rotar clima ahora</button>
+        </div>
+        <div class="control-row" style="margin-top:0;margin-bottom:10px;">
+          ${SEA_WEATHER_EVENTS.map(w =>
+            `<button class="icon-action-btn ${state.weatherId === w.id ? "is-active" : ""}" onclick="setSeaWeather('${w.id}')">${w.emoji} ${w.name}</button>`
+          ).join("")}
+        </div>
+        <div class="section-label">Añadir monumento o punto clave aquí</div>
+        <div class="control-row" style="margin-top:0;margin-bottom:10px;">
+          <input id="customPoiNameInput" type="text" placeholder="Ej: Torre del Puerto, Mirador..." style="flex:1;min-width:160px;background:rgba(2,6,23,0.85);border:1px solid var(--border-glass);border-radius:11px;color:var(--text);padding:8px 10px;font-size:12px;" />
+          <button class="btn-gold" onclick="addCustomLandmarkHere()">+ Guardar punto</button>
+        </div>
+        <div class="section-label">Recuerdos de cofres y encuentros</div>
+        <div class="control-row" style="margin-top:0;margin-bottom:8px;">
+          <button class="btn-secondary" onclick="toggleMemoryPins()">${showMemoryPins ? "Ocultar 📍" : "Mostrar 📍"}</button>
+          <button class="btn-secondary" onclick="refreshAreaLandmarks()">🏛️ Cachear monumentos</button>
+        </div>
+        <div class="control-row" style="margin-top:0;margin-bottom:10px;">
+          <button class="icon-action-btn ${memoryFilterMode === "all" ? "is-active" : ""}" onclick="setMemoryFilter('all')">Todos</button>
+          <button class="icon-action-btn ${memoryFilterMode === "pinned" ? "is-active" : ""}" onclick="setMemoryFilter('pinned')">📌 Fijados</button>
+          <button class="icon-action-btn ${memoryFilterMode === "landmark" ? "is-active" : ""}" onclick="setMemoryFilter('landmark')">🏛️ Destacados</button>
+        </div>
+        ${getFilteredMemories().length
+          ? getFilteredMemories().slice(0, 20).map((o) => {
+              const realIdx = (state.openedRecord || []).indexOf(o);
+              const hasCoords = typeof o.lat === "number" && typeof o.lon === "number";
+              const dateTxt = o.at
+                ? new Date(o.at).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+                : "";
+              const badgeTxt = [
+                o.pinned ? "📌 Fijado" : "",
+                o.highlight ? `🏛️ ${o.highlightName || "Destacado"}` : ""
+              ].filter(Boolean).join(" · ");
+              return `
+                <div class="card-row">
+                  <div>
+                    <div class="card-title">✅ ${o.title}</div>
+                    <div class="card-sub">${o.rarity}${dateTxt ? ` · ${dateTxt}` : ""}${badgeTxt ? `<br/><strong style="color:#fde68a;">${badgeTxt}</strong>` : ""}<br/>📍 ${formatMemoryCoords(o.lat, o.lon)}</div>
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <button class="icon-action-btn ${o.pinned ? "is-active" : ""}" title="Fijar recuerdo" onclick="togglePinMemory(${realIdx})">📌</button>
+                    ${hasCoords ? `<button class="btn-secondary" onclick="focusMemoryLocation(${realIdx})">Ver en mapa</button>` : ""}
+                  </div>
+                </div>
+              `;
+            }).join("")
+          : `<p class="card-sub">No hay recuerdos en este filtro.</p>`
+        }
+      </div>
+    </details>
   `);
 }
 
@@ -1767,16 +1906,19 @@ function renderShopSection(title, items) {
     const isResetPost = s.type === "reset_post";
     const hasCoolingPost = (state.supplyPosts || []).some(p => getSupplyRemainingMs(p) > 0);
     const isChainActive = s.type === "chain_start" && Boolean(state.activeChain && state.chests.some(c => c.id === state.activeChain.chestId && !c.opened));
-    const blockedByState = isMaxUpgrade || (isResetPost && !hasCoolingPost) || isChainActive;
+    const isChainUsedToday = s.type === "chain_start" && !isChainActive && !canStartDailyTreasureChain();
+    const blockedByState = isMaxUpgrade || (isResetPost && !hasCoolingPost) || isChainActive || isChainUsedToday;
     const canAfford = state.berries >= s.price && !blockedByState;
     const extraInfo = s.type === "loot_upgrade" ? ` · Actual: +${state.lootBonusPct}%` : "";
     const label = isMaxUpgrade
       ? "Máximo"
       : isChainActive
         ? "Activa"
-        : (isResetPost && !hasCoolingPost)
-          ? "Sin espera"
-          : `${s.price} 💰`;
+        : isChainUsedToday
+          ? "Hoy hecha"
+          : (isResetPost && !hasCoolingPost)
+            ? "Sin espera"
+            : `${s.price} 💰`;
     return `
       <div class="card-row">
         <div>
@@ -1813,6 +1955,7 @@ function renderShopSheet() {
 
 function renderConfigSheet() {
   const jsonText = JSON.stringify(exportSaveData());
+  const csvText = exportSaveCsv();
   openSheet(`
     <div class="sheet-head">
       <h3 style="margin: 0;">Ajustes, GPS y Respaldo</h3>
@@ -1852,19 +1995,26 @@ function renderConfigSheet() {
       }).join("")}
     </div>
     <div class="control-row">
-      <button class="btn-secondary" id="enableCompassBtn">🧭 Activar brújula</button>
-      <button class="btn-secondary" id="busterCallBtn">🚨 Buster Call</button>
-      <button class="btn-secondary" id="denDenFlashBtn">📞 Den Den Mushi</button>
+      <button class="btn-secondary" id="enableCompassBtn" title="Gira la flecha según hacia dónde apunta tu móvil">🧭 Brújula del móvil</button>
       <button class="btn-secondary" id="simWalkBtn">Simular paso</button>
       <button class="btn-secondary" id="resetSaveBtn">Borrar partida</button>
     </div>
 
-    <div class="section-label">Copia de seguridad (JSON)</div>
+    <div class="section-label">Respaldo JSON</div>
     <div class="card-sub">Copia este texto para guardar tu partida o pégalo para restaurarla en otro móvil.</div>
     <textarea class="json-box" id="saveJsonBox">${jsonText}</textarea>
     <div class="control-row">
       <button class="btn-secondary" id="copySaveBtn">Copiar JSON</button>
       <button class="btn-gold" id="importSaveBtn">Importar JSON</button>
+    </div>
+
+    <div class="section-label">Respaldo CSV</div>
+    <div class="card-sub">Exporta o importa tu partida en formato CSV (incluye todo el estado codificado y campos legibles).</div>
+    <textarea class="json-box" id="saveCsvBox">${csvText}</textarea>
+    <div class="control-row">
+      <button class="btn-secondary" id="copyCsvBtn">Copiar CSV</button>
+      <button class="btn-secondary" id="downloadCsvBtn">Descargar CSV</button>
+      <button class="btn-gold" id="importCsvBtn">Importar CSV</button>
     </div>
   `);
 
@@ -1895,12 +2045,6 @@ function renderConfigSheet() {
   document.getElementById("enableCompassBtn").onclick = () => {
     enableDeviceCompass();
   };
-  document.getElementById("busterCallBtn").onclick = () => {
-    triggerBusterCall();
-  };
-  document.getElementById("denDenFlashBtn").onclick = () => {
-    triggerDenDenMushiFlash();
-  };
   document.getElementById("simWalkBtn").onclick = () => {
     const target = state.chests.find(c => c.id === state.selectedChestId && !c.opened);
     if (!target) return showToast("No hay objetivo seleccionado");
@@ -1915,9 +2059,9 @@ function renderConfigSheet() {
     box.select();
     try {
       await navigator.clipboard.writeText(box.value);
-      showToast("Partida copiada al portapapeles");
+      showToast("JSON copiado al portapapeles");
     } catch (_) {
-      showToast("Selecciona y copia el texto manualmente");
+      showToast("Selecciona y copia el JSON manualmente");
     }
   };
   document.getElementById("importSaveBtn").onclick = () => {
@@ -1929,9 +2073,45 @@ function renderConfigSheet() {
       }
       saveProgress();
       updateHud();
-      showToast("¡Partida importada correctamente!");
+      showToast("¡Partida JSON importada correctamente!");
     } catch (_) {
       showToast("El JSON no es válido");
+    }
+  };
+  document.getElementById("copyCsvBtn").onclick = async () => {
+    const box = document.getElementById("saveCsvBox");
+    box.select();
+    try {
+      await navigator.clipboard.writeText(box.value);
+      showToast("CSV copiado al portapapeles");
+    } catch (_) {
+      showToast("Selecciona y copia el CSV manualmente");
+    }
+  };
+  document.getElementById("downloadCsvBtn").onclick = () => {
+    const blob = new Blob([exportSaveCsv()], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `grand-line-go-${getLocalDayKey()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("CSV descargado");
+  };
+  document.getElementById("importCsvBtn").onclick = () => {
+    try {
+      const ok = importSaveCsv(document.getElementById("saveCsvBox").value);
+      if (!ok) throw new Error();
+      if (state.activeChain && !state.chests.some(c => c.id === state.activeChain.chestId && !c.opened)) {
+        state.activeChain = null;
+      }
+      saveProgress();
+      renderTerritories();
+      renderMemories();
+      updateHud();
+      showToast("¡Partida CSV importada correctamente!");
+    } catch (_) {
+      showToast("El CSV no es válido");
     }
   };
   document.getElementById("resetSaveBtn").onclick = () => {
@@ -1947,6 +2127,7 @@ function renderConfigSheet() {
     state.wantedScore = 0;
     state.chainsCompleted = 0;
     state.activeChain = null;
+    state.lastTreasureChainDay = null;
     state.collectedCrew = [];
     state.supplyPosts = [];
     state.daysPlayed = 1;
@@ -2195,9 +2376,10 @@ setInterval(() => {
   if (openCount < MAX_ACTIVE_NODES) {
     generateChests(2, true);
   }
-  if (!state.flashBounty && Math.random() < 0.35) {
+  if (!state.flashBounty && Math.random() < 0.28) {
     triggerDenDenMushiFlash();
   }
+  maybeTriggerRandomBusterCall();
   checkEasterEggs("tick");
 }, AUTO_SPAWN_INTERVAL_MS);
 
