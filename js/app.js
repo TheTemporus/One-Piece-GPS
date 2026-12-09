@@ -824,7 +824,6 @@ function updateMissionProgress(rarityId, won, isEnemy) {
   }
 }
 
-
 function claimEndgameGoal(goalId) {
   const goal = ENDGAME_GOALS.find(g => g.id === goalId);
   if (!goal) return;
@@ -1247,18 +1246,18 @@ function renderChests() {
 function renderBuffs() {
   const strip = document.getElementById("buffStrip");
   const wanted = getWantedTier();
-  const tags = [];
-  tags.push(`📅 Día ${state.daysPlayed} (${state.dailyStreak}d)`);
-  tags.push(`${wanted.emoji} ${wanted.title}`);
-  if (state.activeChain) tags.push(`🗺️ Cadena ${state.activeChain.step}/${state.activeChain.totalSteps}`);
-  if (state.streakCount > 0) tags.push(`🔥 Racha: ${state.streakCount}`);
-  if (state.doubleLootCharges > 0) tags.push(`🍶 Sake x2: ${state.doubleLootCharges}`);
-  if (state.magnetCharges > 0) tags.push(`🧲 Imán: ${state.magnetCharges} (+35m)`);
-  if (state.lootBonusPct > 0) tags.push(`⚓ +${state.lootBonusPct}%`);
-  if ((state.inventory.shield || 0) > 0) tags.push(`🛡️ x${state.inventory.shield}`);
-  strip.innerHTML = tags.map((t, idx) =>
-    `<span class="buff-tag${idx === 0 || idx === 2 ? " gold-tag" : ""}">${t}</span>`
-  ).join("");
+  const shields = state.inventory.shield || 0;
+  const chips = [
+    { text: `📅 Día ${state.daysPlayed} · ${state.dailyStreak}d`, cls: "gold-tag" },
+    { text: `${wanted.emoji} ${wanted.title}`, cls: "" },
+    { text: `🛡️ Escudos x${shields}`, cls: "shield-tag" }
+  ];
+  if (state.activeChain) chips.push({ text: `🗺️ Cadena ${state.activeChain.step}/${state.activeChain.totalSteps}`, cls: "gold-tag" });
+  if (state.streakCount > 0) chips.push({ text: `🔥 Racha ${state.streakCount}`, cls: "" });
+  if (state.doubleLootCharges > 0) chips.push({ text: `🍶 Sake x2 (${state.doubleLootCharges})`, cls: "gold-tag" });
+  if (state.magnetCharges > 0) chips.push({ text: `🧲 Imán (${state.magnetCharges})`, cls: "shield-tag" });
+  if (state.lootBonusPct > 0) chips.push({ text: `⚓ +${state.lootBonusPct}%`, cls: "" });
+  strip.innerHTML = chips.map(c => `<span class="buff-tag ${c.cls}">${c.text}</span>`).join("");
 }
 
 function updateAccuracyBadge() {
@@ -1357,7 +1356,8 @@ function updateHud() {
     arrowDeg += Math.sin(Date.now() / 240) * wobbleAmp;
   }
 
-  document.getElementById("targetName").textContent = `${target.title} (${target.rarity.name})`;
+  const sameLabel = target.title.trim().toLowerCase() === target.rarity.name.trim().toLowerCase();
+  document.getElementById("targetName").textContent = sameLabel ? target.title : `${target.title} · ${target.rarity.name}`;
   document.getElementById("targetDist").textContent = `${Math.round(dist)} m · Rumbo ${Math.round(brg)}°`;
   document.getElementById("compassArrow").style.transform = `rotate(${arrowDeg}deg)`;
 
@@ -1975,7 +1975,6 @@ function renderConfigSheet() {
     state.unlockedPointerIds = ["compass_gold"];
     state.lastEasterKey = null;
     state.lastDiceRollAt = 0;
-    state.nodeFilter = "all";
     state.snapToOsm = true;
     state.filterPoorGps = true;
     state.smoothMarker = true;
@@ -2003,10 +2002,7 @@ document.querySelectorAll(".dock-btn").forEach(btn => {
     btn.classList.add("active");
     const tab = btn.dataset.tab;
 
-    if (tab === "radar") {
-      closeSheet();
-      map.setView([state.lat, state.lon], 16);
-    } else if (tab === "chests") {
+    if (tab === "chests") {
       const openChests = getFilteredChests();
       const rows = openChests.map(c => {
         const d = Math.round(distanceMeters(state.lat, state.lon, c.lat, c.lon));
@@ -2133,6 +2129,17 @@ window.addCustomLandmarkHere = function() {
   renderInventorySheet();
   showToast(`🏛️ Punto destacado guardado: ${name}`);
 };
+
+document.getElementById("logposeBar")?.addEventListener("click", () => {
+  const keys = Object.keys(LOGPOSE_MODES);
+  const idx = keys.indexOf(state.logPoseMode || "auto");
+  const next = keys[(idx + 1) % keys.length];
+  state.logPoseMode = next;
+  state.selectedChestId = null;
+  saveProgress();
+  updateHud();
+  showToast(`🧭 Rumbo Log Pose: ${LOGPOSE_MODES[next]}`);
+});
 
 document.getElementById("centerBtn").addEventListener("click", () => {
   map.setView([state.lat, state.lon], 16);
