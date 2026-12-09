@@ -1,22 +1,639 @@
-let activeMinigameTimer = null;
-let activeMinigameCleanup = null;
+let activeTimers = [];
+let activeCleanups = [];
+
+function trackTimer(id, kind = "interval") {
+  activeTimers.push({ id, kind });
+  return id;
+}
+
+function trackCleanup(fn) {
+  activeCleanups.push(fn);
+}
 
 export function clearActiveMinigame() {
-  if (activeMinigameTimer) {
-    clearInterval(activeMinigameTimer);
-    clearTimeout(activeMinigameTimer);
-    activeMinigameTimer = null;
+  for (const t of activeTimers) {
+    if (t.kind === "timeout") clearTimeout(t.id);
+    else clearInterval(t.id);
   }
-  if (typeof activeMinigameCleanup === "function") {
-    activeMinigameCleanup();
-    activeMinigameCleanup = null;
+  activeTimers = [];
+
+  for (const fn of activeCleanups) {
+    try {
+      fn();
+    } catch (_) {}
   }
+  activeCleanups = [];
 }
+
+function getDifficultyConfig(chest) {
+  const isEnemy = chest?.rarity?.kind === "enemy";
+  const isHard = isEnemy || chest?.rarity?.id === "cursed" || chest?.rarity?.id === "gold";
+  return {
+    isEnemy,
+    isHard,
+    pulseStep: isHard ? 3.4 : 2.6,
+    blitzSeconds: isHard ? 5 : 6,
+    lockSeconds: isHard ? 5 : 6,
+    huntSeconds: isHard ? 5 : 6,
+    huntTargetHits: isHard ? 4 : 3,
+    cannonSpeed: isHard ? 2.7 : 2.0,
+    reflexSeconds: isHard ? 5 : 6,
+    reflexTargetHits: isHard ? 6 : 5,
+    mineGoal: isHard ? 4 : 3
+  };
+}
+
+const MINIGAMES = {
+  pulse: {
+    id: "pulse",
+    mount({ chest, headerNote, cancel, finish, openSheet }) {
+      const cfg = getDifficultyConfig(chest);
+      let pos = 0;
+      let dir = 1;
+      let resolved = false;
+
+      openSheet(`
+        <div class="sheet-head">
+          <h3 style="margin:0;">⚡ Golpe de Haki</h3>
+          <button class="close-btn" id="mgCloseBtn">✕</button>
+        </div>
+        <div class="card-sub">${headerNote}</div>
+        <div class="mg-box">
+          <div style="font-size:13px;font-weight:700;">Pulsa cuando la barra esté en la franja dorada</div>
+          <div class="pulse-track">
+            <div class="pulse-zone"></div>
+            <div class="pulse-needle" id="pulseNeedle"></div>
+          </div>
+          <button class="btn-gold" id="hitPulseBtn" style="width:100%;padding:12px;">¡GOLPEAR AHORA!</button>
+        </div>
+      `);
+
+      document.getElementById("mgCloseBtn").onclick = cancel;
+      const needle = document.getElementById("pulseNeedle");
+
+      trackTimer(
+        setInterval(() => {
+          if (resolved) return;
+          pos += dir * cfg.pulseStep;
+          if (pos >= 92) {
+            pos = 92;
+            dir = -1;
+          }
+          if (pos <= 0) {
+            pos = 0;
+            dir = 1;
+          }
+          if (needle) needle.style.left = `${pos}%`;
+        }, 20),
+        "interval"
+      );
+
+      document.getElementById("hitPulseBtn").onclick = () => {
+        if (resolved) return;
+        resolved = true;
+        const center = pos + 4;
+        const ok = center >= 37 && center <= 63;
+        finish(ok, ok ? "Golpe certero" : "Fuera de tiempo");
+      };
+    }
+  },
+
+  duel: {
+    id: "duel",
+    mount({ headerNote, cancel, finish, openSheet, showToast }) {
+      let resolved = false;
+      const enemyMoves = ["attack", "guard", "counter"];
+      const enemyPick = enemyMoves[Math.floor(Math.random() * enemyMoves.length)];
+      const moveLabel = {
+        attack: "Ataque",
+        guard: "Guardia",
+        counter: "Contraataque"
+      };
+
+      openSheet(`
+        <div class="sheet-head">
+          <h3 style="margin:0;">⚔️ Duelo Pirata</h3>
+          <button class="close-btn" id="mgCloseBtn">✕</button>
+        </div>
+        <div class="card-sub">${headerNote}</div>
+        <div class="mg-box">
+          <div style="font-size:13px;font-weight:700;">Elige tu movimiento para superar al rival</div>
+          <div class="card-sub">Ataque vence a Guardia · Guardia a Contraataque · Contraataque a Ataque</div>
+          <div class="duel-grid">
+            <button class="duel-btn" data-move="attack"><span>🗡️</span><span>Ataque</span></button>
+            <button class="duel-btn" data-move="guard"><span>🛡️</span><span>Guardia</span></button>
+            <button class="duel-btn" data-move="counter"><span>⚡</span><span>Contra</span></button>
+          </div>
+        </div>
+      `);
+
+      document.getElementById("mgCloseBtn").onclick = cancel;
+
+      document.querySelectorAll(".duel-btn").forEach(btn => {
+        btn.onclick = () => {
+          if (resolved) return;
+          resolved = true;
+          const myMove = btn.dataset.move;
+          const beats =
+            (myMove === "attack" && enemyPick === "guard") ||
+            (myMove === "guard" && enemyPick === "counter") ||
+            (myMove === "counter" && enemyPick === "attack");
+          const won = beats || (myMove === enemyPick && Math.random() < 0.55);
+          showToast(`Rival usó ${moveLabel[enemyPick]} · ${won ? "¡Ganaste!" : "Te superó"}`);
+          finish(won, won ? "Duelo ganado" : "Superado en el duelo");
+        };
+      });
+    }
+  },
+
+  blitz: {
+    id: "blitz",
+    mount({ chest, headerNote, cancel, finish, openSheet }) {
+      const cfg = getDifficultyConfig(chest);
+      let resolved = false;
+      let timeLeft = cfg.blitzSeconds;
+      let goodLeft = 0;
+      const tiles = [];
+
+      for (let i = 0; i < 9; i++) {
+        const isGood = Math.random() < 0.52;
+        if (isGood) goodLeft += 1;
+        tiles.push({ idx: i, isGood });
+      }
+      if (goodLeft === 0) {
+        tiles[0].isGood = true;
+        goodLeft = 1;
+      }
+
+      openSheet(`
+        <div class="sheet-head">
+          <h3 style="margin:0;">🏴‍☠️ Saqueo Relámpago</h3>
+          <button class="close-btn" id="mgCloseBtn">✕</button>
+        </div>
+        <div class="card-sub">${headerNote}</div>
+        <div class="mg-box">
+          <div style="font-size:13px;font-weight:700;">
+            Toca los tesoros (💎) y evita las bombas (💣) · <span id="blitzTimer">${timeLeft}s</span>
+          </div>
+          <div class="loot-grid">
+            ${tiles
+              .map(
+                t =>
+                  `<button class="loot-tile" data-idx="${t.idx}" data-good="${t.isGood ? "1" : "0"}">${t.isGood ? "💎" : "💣"}</button>`
+              )
+              .join("")}
+          </div>
+        </div>
+      `);
+
+      document.getElementById("mgCloseBtn").onclick = cancel;
+      const timerEl = document.getElementById("blitzTimer");
+
+      trackTimer(
+        setInterval(() => {
+          if (resolved) return;
+          timeLeft -= 1;
+          if (timerEl) timerEl.textContent = `${Math.max(0, timeLeft)}s`;
+          if (timeLeft <= 0) {
+            resolved = true;
+            finish(false, "Se acabó el tiempo de saqueo");
+          }
+        }, 1000),
+        "interval"
+      );
+
+      document.querySelectorAll(".loot-tile").forEach(tile => {
+        tile.onclick = () => {
+          if (resolved || tile.classList.contains("picked")) return;
+          tile.classList.add("picked");
+          if (tile.dataset.good !== "1") {
+            resolved = true;
+            finish(false, "¡Pisaste una bomba!");
+            return;
+          }
+          goodLeft -= 1;
+          if (goodLeft <= 0) {
+            resolved = true;
+            finish(true, "Saqueo completado");
+          }
+        };
+      });
+    }
+  },
+
+  lockpick: {
+    id: "lockpick",
+    mount({ chest, headerNote, cancel, finish, openSheet }) {
+      const cfg = getDifficultyConfig(chest);
+      const symbols = [
+        { id: "anchor", glyph: "⚓", name: "Ancla" },
+        { id: "skull", glyph: "💀", name: "Calavera" },
+        { id: "meat", glyph: "🍖", name: "Carne" }
+      ];
+      const seq = Array.from({ length: 3 }, () => symbols[Math.floor(Math.random() * symbols.length)]);
+      let stepIdx = 0;
+      let timeLeft = cfg.lockSeconds;
+      let resolved = false;
+
+      openSheet(`
+        <div class="sheet-head">
+          <h3 style="margin:0;">🔐 Forzar Cerradura</h3>
+          <button class="close-btn" id="mgCloseBtn">✕</button>
+        </div>
+        <div class="card-sub">${headerNote}</div>
+        <div class="mg-box">
+          <div style="font-size:13px;font-weight:700;">
+            Repite la secuencia · <span id="lockTimer">${timeLeft}s</span>
+          </div>
+          <div style="font-size:22px;letter-spacing:8px;margin:8px 0;">
+            ${seq.map(s => s.glyph).join(" ")}
+          </div>
+          <div class="duel-grid">
+            ${symbols
+              .map(
+                s =>
+                  `<button class="duel-btn lock-btn" data-sym="${s.id}"><span>${s.glyph}</span><span>${s.name}</span></button>`
+              )
+              .join("")}
+          </div>
+        </div>
+      `);
+
+      document.getElementById("mgCloseBtn").onclick = cancel;
+      const timerEl = document.getElementById("lockTimer");
+
+      trackTimer(
+        setInterval(() => {
+          if (resolved) return;
+          timeLeft -= 1;
+          if (timerEl) timerEl.textContent = `${Math.max(0, timeLeft)}s`;
+          if (timeLeft <= 0) {
+            resolved = true;
+            finish(false, "Cerradura bloqueada por tiempo");
+          }
+        }, 1000),
+        "interval"
+      );
+
+      document.querySelectorAll(".lock-btn").forEach(btn => {
+        btn.onclick = () => {
+          if (resolved) return;
+          const expected = seq[stepIdx]?.id;
+          if (btn.dataset.sym !== expected) {
+            resolved = true;
+            finish(false, "Combinación incorrecta");
+            return;
+          }
+          stepIdx += 1;
+          if (stepIdx >= seq.length) {
+            resolved = true;
+            finish(true, "Cerradura abierta");
+          }
+        };
+      });
+    }
+  },
+
+  lookout_hunt: {
+    id: "lookout_hunt",
+    mount({ chest, headerNote, cancel, finish, openSheet }) {
+      const cfg = getDifficultyConfig(chest);
+      let hits = 0;
+      let timeLeft = cfg.huntSeconds;
+      let activeCell = Math.floor(Math.random() * 9);
+      let resolved = false;
+
+      openSheet(`
+        <div class="sheet-head">
+          <h3 style="margin:0;">🎯 Caza de Vigías</h3>
+          <button class="close-btn" id="mgCloseBtn">✕</button>
+        </div>
+        <div class="card-sub">${headerNote}</div>
+        <div class="mg-box">
+          <div style="font-size:13px;font-weight:700;">
+            Toca <span id="huntHits">0</span>/${cfg.huntTargetHits} objetivos (🎯) · <span id="huntTimer">${timeLeft}s</span>
+          </div>
+          <div class="loot-grid" id="huntGrid">
+            ${Array.from({ length: 9 }, (_, i) =>
+              `<button class="loot-tile hunt-tile" data-idx="${i}">${i === activeCell ? "🎯" : "🌊"}</button>`
+            ).join("")}
+          </div>
+        </div>
+      `);
+
+      document.getElementById("mgCloseBtn").onclick = cancel;
+      const hitsEl = document.getElementById("huntHits");
+      const timerEl = document.getElementById("huntTimer");
+      const tiles = [...document.querySelectorAll(".hunt-tile")];
+
+      const paintBoard = () => {
+        tiles.forEach((el, idx) => {
+          el.textContent = idx === activeCell ? "🎯" : "🌊";
+        });
+      };
+
+      trackTimer(
+        setInterval(() => {
+          if (resolved) return;
+          activeCell = (activeCell + 1 + Math.floor(Math.random() * 7)) % 9;
+          paintBoard();
+        }, 720),
+        "interval"
+      );
+
+      trackTimer(
+        setInterval(() => {
+          if (resolved) return;
+          timeLeft -= 1;
+          if (timerEl) timerEl.textContent = `${Math.max(0, timeLeft)}s`;
+          if (timeLeft <= 0) {
+            resolved = true;
+            finish(false, "Se escaparon los vigías");
+          }
+        }, 1000),
+        "interval"
+      );
+
+      tiles.forEach((el, idx) => {
+        el.onclick = () => {
+          if (resolved || idx !== activeCell) return;
+          hits += 1;
+          if (hitsEl) hitsEl.textContent = String(hits);
+          if (hits >= cfg.huntTargetHits) {
+            resolved = true;
+            finish(true, "Objetivos abatidos");
+            return;
+          }
+          activeCell = (activeCell + 2) % 9;
+          paintBoard();
+        };
+      });
+    }
+  },
+
+  barrel_shell: {
+    id: "barrel_shell",
+    mount({ headerNote, cancel, finish, openSheet, showToast }) {
+      let resolved = false;
+      let winningIdx = Math.floor(Math.random() * 3);
+      let swLeft = 3;
+
+      openSheet(`
+        <div class="sheet-head">
+          <h3 style="margin:0;">🛢️ Trile de Barriles</h3>
+          <button class="close-btn" id="mgCloseBtn">✕</button>
+        </div>
+        <div class="card-sub">${headerNote}</div>
+        <div class="mg-box">
+          <div style="font-size:13px;font-weight:700;" id="shellStatus">Mezclando barriles...</div>
+          <div class="duel-grid">
+            ${[0, 1, 2]
+              .map(i => `<button class="duel-btn shell-btn" data-idx="${i}" disabled><span>🛢️</span><span>Barril ${i + 1}</span></button>`)
+              .join("")}
+          </div>
+        </div>
+      `);
+
+      document.getElementById("mgCloseBtn").onclick = cancel;
+      const statusEl = document.getElementById("shellStatus");
+      const btns = [...document.querySelectorAll(".shell-btn")];
+
+      trackTimer(
+        setInterval(() => {
+          if (resolved) return;
+          winningIdx = (winningIdx + 1 + Math.floor(Math.random() * 2)) % 3;
+          swLeft -= 1;
+          if (swLeft > 0) {
+            if (statusEl) statusEl.textContent = `Mezclando... (${swLeft})`;
+          } else {
+            if (statusEl) statusEl.textContent = "¿En qué barril está el botín?";
+            btns.forEach(b => {
+              b.disabled = false;
+            });
+          }
+        }, 420),
+        "interval"
+      );
+
+      btns.forEach(btn => {
+        btn.onclick = () => {
+          if (resolved || btn.disabled) return;
+          resolved = true;
+          const pick = Number(btn.dataset.idx);
+          const won = pick === winningIdx;
+          showToast(won ? "¡Acertaste el barril!" : `Estaba en el Barril ${winningIdx + 1}`);
+          finish(won, won ? "Barril acertado" : "Barril vacío");
+        };
+      });
+    }
+  },
+
+  cannon_charge: {
+    id: "cannon_charge",
+    mount({ chest, headerNote, cancel, finish, openSheet }) {
+      const cfg = getDifficultyConfig(chest);
+      let charge = 0;
+      let holding = false;
+      let resolved = false;
+
+      openSheet(`
+        <div class="sheet-head">
+          <h3 style="margin:0;">💣 Carga del Cañón</h3>
+          <button class="close-btn" id="mgCloseBtn">✕</button>
+        </div>
+        <div class="card-sub">${headerNote}</div>
+        <div class="mg-box">
+          <div style="font-size:13px;font-weight:700;">Mantén pulsado y suelta entre 55% y 85% sin reventar</div>
+          <div class="pulse-track">
+            <div class="pulse-zone" style="left:55%;width:30%;"></div>
+            <div class="pulse-needle" id="cannonBar" style="left:0%;"></div>
+          </div>
+          <div class="card-sub" id="cannonPct">Potencia: 0%</div>
+          <button class="btn-gold" id="fireCannonBtn" style="width:100%;padding:12px;">MANTENER PARA CARGAR</button>
+        </div>
+      `);
+
+      document.getElementById("mgCloseBtn").onclick = cancel;
+      const btn = document.getElementById("fireCannonBtn");
+      const bar = document.getElementById("cannonBar");
+      const pctEl = document.getElementById("cannonPct");
+
+      const startHold = e => {
+        e.preventDefault();
+        if (resolved) return;
+        holding = true;
+        btn.textContent = "¡SUELTA EN LA ZONA!";
+      };
+
+      const releaseHold = e => {
+        e.preventDefault();
+        if (resolved || !holding) return;
+        holding = false;
+        resolved = true;
+        const ok = charge >= 55 && charge <= 85;
+        finish(ok, ok ? `Disparo al ${Math.round(charge)}%` : `Potencia fallida (${Math.round(charge)}%)`);
+      };
+
+      btn.addEventListener("pointerdown", startHold);
+      window.addEventListener("pointerup", releaseHold);
+      trackCleanup(() => window.removeEventListener("pointerup", releaseHold));
+
+      trackTimer(
+        setInterval(() => {
+          if (resolved || !holding) return;
+          charge += cfg.cannonSpeed;
+          if (charge >= 100) {
+            charge = 100;
+            holding = false;
+            resolved = true;
+            finish(false, "¡Cañón sobrecargado!");
+            return;
+          }
+          if (bar) bar.style.left = `${Math.min(92, charge)}%`;
+          if (pctEl) pctEl.textContent = `Potencia: ${Math.round(charge)}%`;
+        }, 20),
+        "interval"
+      );
+    }
+  },
+
+  reflex_burst: {
+    id: "reflex_burst",
+    mount({ chest, headerNote, cancel, finish, openSheet }) {
+      const cfg = getDifficultyConfig(chest);
+      let hits = 0;
+      let timeLeft = cfg.reflexSeconds;
+      let litIdx = Math.floor(Math.random() * 3);
+      let resolved = false;
+
+      openSheet(`
+        <div class="sheet-head">
+          <h3 style="margin:0;">⚡ Ráfaga de Reflejos</h3>
+          <button class="close-btn" id="mgCloseBtn">✕</button>
+        </div>
+        <div class="card-sub">${headerNote}</div>
+        <div class="mg-box">
+          <div style="font-size:13px;font-weight:700;">
+            Pulsa el botón iluminado (🔥) <span id="reflexCount">0</span>/${cfg.reflexTargetHits} veces · <span id="reflexTimer">${timeLeft}s</span>
+          </div>
+          <div class="duel-grid">
+            ${[0, 1, 2]
+              .map(
+                i =>
+                  `<button class="duel-btn reflex-btn" data-idx="${i}"><span>${i === litIdx ? "🔥" : "⚪"}</span><span>Botón ${i + 1}</span></button>`
+              )
+              .join("")}
+          </div>
+        </div>
+      `);
+
+      document.getElementById("mgCloseBtn").onclick = cancel;
+      const countEl = document.getElementById("reflexCount");
+      const timerEl = document.getElementById("reflexTimer");
+      const btns = [...document.querySelectorAll(".reflex-btn")];
+
+      const renderLit = () => {
+        btns.forEach((b, i) => {
+          const span = b.querySelector("span");
+          if (span) span.textContent = i === litIdx ? "🔥" : "⚪";
+        });
+      };
+
+      trackTimer(
+        setInterval(() => {
+          if (resolved) return;
+          timeLeft -= 1;
+          if (timerEl) timerEl.textContent = `${Math.max(0, timeLeft)}s`;
+          if (timeLeft <= 0) {
+            resolved = true;
+            finish(false, "Se acabó el tiempo de reflejos");
+          }
+        }, 1000),
+        "interval"
+      );
+
+      btns.forEach((b, i) => {
+        b.onclick = () => {
+          if (resolved) return;
+          if (i !== litIdx) {
+            resolved = true;
+            finish(false, "Pulsaste el botón equivocado");
+            return;
+          }
+          hits += 1;
+          if (countEl) countEl.textContent = String(hits);
+          if (hits >= cfg.reflexTargetHits) {
+            resolved = true;
+            finish(true, "Reflejos de capitán");
+            return;
+          }
+          litIdx = (litIdx + 1 + Math.floor(Math.random() * 2)) % 3;
+          renderLit();
+        };
+      });
+    }
+  },
+
+  hidden_mines: {
+    id: "hidden_mines",
+    mount({ chest, headerNote, cancel, finish, openSheet }) {
+      const cfg = getDifficultyConfig(chest);
+      let safeFound = 0;
+      let resolved = false;
+      const trapSet = new Set();
+      while (trapSet.size < 3) {
+        trapSet.add(Math.floor(Math.random() * 9));
+      }
+
+      openSheet(`
+        <div class="sheet-head">
+          <h3 style="margin:0;">🧨 Campo de Minas</h3>
+          <button class="close-btn" id="mgCloseBtn">✕</button>
+        </div>
+        <div class="card-sub">${headerNote}</div>
+        <div class="mg-box">
+          <div style="font-size:13px;font-weight:700;">
+            Abre <span id="mineFound">0</span>/${cfg.mineGoal} casillas limpias sin tocar una mina (3 trampas ocultas)
+          </div>
+          <div class="loot-grid">
+            ${Array.from({ length: 9 }, (_, i) => `<button class="loot-tile mine-tile" data-idx="${i}">❓</button>`).join("")}
+          </div>
+        </div>
+      `);
+
+      document.getElementById("mgCloseBtn").onclick = cancel;
+      const foundEl = document.getElementById("mineFound");
+
+      document.querySelectorAll(".mine-tile").forEach(tile => {
+        tile.onclick = () => {
+          if (resolved || tile.classList.contains("picked")) return;
+          const idx = Number(tile.dataset.idx);
+          tile.classList.add("picked");
+          if (trapSet.has(idx)) {
+            tile.textContent = "💥";
+            resolved = true;
+            finish(false, "¡Detonaste una mina oculta!");
+            return;
+          }
+          tile.textContent = "🪙";
+          safeFound += 1;
+          if (foundEl) foundEl.textContent = String(safeFound);
+          if (safeFound >= cfg.mineGoal) {
+            resolved = true;
+            finish(true, "Campo cruzado sin rasguños");
+          }
+        };
+      });
+    }
+  }
+};
 
 export function startRandomMinigame(chest, { openSheet, closeSheet, finalizeEncounter, showToast }) {
   clearActiveMinigame();
-  const games = ["pulse", "duel", "blitz"];
-  const picked = games[Math.floor(Math.random() * games.length)];
+  const keys = Object.keys(MINIGAMES);
+  const pickedKey = keys[Math.floor(Math.random() * keys.length)];
+  const game = MINIGAMES[pickedKey];
+
   const isEnemy = chest.rarity.kind === "enemy";
   const headerNote = isEnemy
     ? `Enfrentamiento contra <strong>${chest.title}</strong> (${chest.rarity.emoji})`
@@ -28,140 +645,11 @@ export function startRandomMinigame(chest, { openSheet, closeSheet, finalizeEnco
     showToast("Encuentro aplazado (sigue en el mapa)");
   };
 
-  if (picked === "pulse") {
-    let pos = 0;
-    let dir = 1;
-    let resolved = false;
+  const finish = (won, reasonText = "") => {
+    clearActiveMinigame();
+    finalizeEncounter(chest, won, reasonText);
+  };
 
-    openSheet(`
-      <div class="sheet-head">
-        <h3 style="margin:0;">⚡ Golpe de Haki</h3>
-        <button class="close-btn" id="mgCloseBtn">✕</button>
-      </div>
-      <div class="card-sub">${headerNote}</div>
-      <div class="mg-box">
-        <div style="font-size:13px;font-weight:700;">Pulsa cuando la barra esté en la franja dorada</div>
-        <div class="pulse-track">
-          <div class="pulse-zone"></div>
-          <div class="pulse-needle" id="pulseNeedle"></div>
-        </div>
-        <button class="btn-gold" id="hitPulseBtn" style="width:100%;padding:12px;">¡GOLPEAR AHORA!</button>
-      </div>
-    `);
-    document.getElementById("mgCloseBtn").onclick = cancel;
-
-    const needle = document.getElementById("pulseNeedle");
-    activeMinigameTimer = setInterval(() => {
-      if (resolved) return;
-      pos += dir * 2.8;
-      if (pos >= 92) { pos = 92; dir = -1; }
-      if (pos <= 0) { pos = 0; dir = 1; }
-      if (needle) needle.style.left = `${pos}%`;
-    }, 20);
-
-    document.getElementById("hitPulseBtn").onclick = () => {
-      if (resolved) return;
-      resolved = true;
-      const center = pos + 4;
-      finalizeEncounter(chest, center >= 37 && center <= 63);
-    };
-  } else if (picked === "duel") {
-    let resolved = false;
-    const enemyMoves = ["attack", "guard", "counter"];
-    const enemyPick = enemyMoves[Math.floor(Math.random() * enemyMoves.length)];
-    const moveLabel = { attack: "Ataque", guard: "Guardia", counter: "Contraataque" };
-
-    openSheet(`
-      <div class="sheet-head">
-        <h3 style="margin:0;">⚔️ Duelo Pirata</h3>
-        <button class="close-btn" id="mgCloseBtn">✕</button>
-      </div>
-      <div class="card-sub">${headerNote}</div>
-      <div class="mg-box">
-        <div style="font-size:13px;font-weight:700;">Elige tu movimiento para superar al rival</div>
-        <div class="card-sub">Ataque vence a Guardia · Guardia a Contraataque · Contraataque a Ataque</div>
-        <div class="duel-grid">
-          <button class="duel-btn" data-move="attack"><span>🗡️</span><span>Ataque</span></button>
-          <button class="duel-btn" data-move="guard"><span>🛡️</span><span>Guardia</span></button>
-          <button class="duel-btn" data-move="counter"><span>⚡</span><span>Contra</span></button>
-        </div>
-      </div>
-    `);
-    document.getElementById("mgCloseBtn").onclick = cancel;
-
-    document.querySelectorAll(".duel-btn").forEach(b => {
-      b.onclick = () => {
-        if (resolved) return;
-        resolved = true;
-        const myMove = b.dataset.move;
-        const beats =
-          (myMove === "attack" && enemyPick === "guard") ||
-          (myMove === "guard" && enemyPick === "counter") ||
-          (myMove === "counter" && enemyPick === "attack");
-        const won = beats || (myMove === enemyPick && Math.random() < 0.55);
-        showToast(`Rival usó ${moveLabel[enemyPick]} · ${won ? "¡Ganaste!" : "Te superó"}`);
-        finalizeEncounter(chest, won);
-      };
-    });
-  } else {
-    let resolved = false;
-    let timeLeft = 5;
-    let goodLeft = 0;
-    const tiles = [];
-    for (let i = 0; i < 9; i++) {
-      const isGood = Math.random() < 0.52;
-      if (isGood) goodLeft += 1;
-      tiles.push({ idx: i, isGood });
-    }
-    if (goodLeft === 0) { tiles[0].isGood = true; goodLeft = 1; }
-
-    openSheet(`
-      <div class="sheet-head">
-        <h3 style="margin:0;">🏴‍☠️ Saqueo Relámpago</h3>
-        <button class="close-btn" id="mgCloseBtn">✕</button>
-      </div>
-      <div class="card-sub">${headerNote}</div>
-      <div class="mg-box">
-        <div style="font-size:13px;font-weight:700;">
-          Toca los tesoros (💎) y evita las bombas (💣) · <span id="blitzTimer">${timeLeft}s</span>
-        </div>
-        <div class="loot-grid">
-          ${tiles.map(t =>
-            `<button class="loot-tile" data-idx="${t.idx}" data-good="${t.isGood ? "1" : "0"}">${t.isGood ? "💎" : "💣"}</button>`
-          ).join("")}
-        </div>
-      </div>
-    `);
-    document.getElementById("mgCloseBtn").onclick = cancel;
-
-    const timerEl = document.getElementById("blitzTimer");
-    const intervalId = setInterval(() => {
-      if (resolved) return;
-      timeLeft -= 1;
-      if (timerEl) timerEl.textContent = `${Math.max(0, timeLeft)}s`;
-      if (timeLeft <= 0) {
-        clearInterval(intervalId);
-        resolved = true;
-        finalizeEncounter(chest, false);
-      }
-    }, 1000);
-    activeMinigameCleanup = () => clearInterval(intervalId);
-
-    document.querySelectorAll(".loot-tile").forEach(tile => {
-      tile.onclick = () => {
-        if (resolved || tile.classList.contains("picked")) return;
-        tile.classList.add("picked");
-        if (tile.dataset.good !== "1") {
-          resolved = true;
-          finalizeEncounter(chest, false);
-          return;
-        }
-        goodLeft -= 1;
-        if (goodLeft <= 0) {
-          resolved = true;
-          finalizeEncounter(chest, true);
-        }
-      };
-    });
-  }
+  trackCleanup(() => {});
+  game.mount({ chest, headerNote, cancel, finish, openSheet, closeSheet, showToast });
 }
