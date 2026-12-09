@@ -584,6 +584,44 @@ html, body, #map {
   margin: 14px 0 8px;
 }
 
+details.accordion-box {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+details.accordion-box > summary {
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+details.accordion-box > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.accordion-box > summary::after {
+  content: "▾";
+  color: var(--gold);
+  font-size: 14px;
+}
+
+details.accordion-box[open] > summary::after {
+  content: "▴";
+}
+
+.accordion-body {
+  margin-top: 10px;
+}
+
 label.toggle-line {
   display: flex;
   align-items: center;
