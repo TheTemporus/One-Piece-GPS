@@ -52,85 +52,6 @@ import { clearActiveMinigame, startRandomMinigame } from "./minigames.js";
 const BUSTER_CALL_COOLDOWN_MS = 18 * 60 * 1000;
 let lastRandomBusterCallAt = 0;
 
-function exportSaveCsv() {
-  const payload = exportSaveData();
-  const rows = [
-    "clave,valor",
-    `berries,${state.berries || 0}`,
-    `openedCount,${state.openedCount || 0}`,
-    `enemiesWonCount,${state.enemiesWonCount || 0}`,
-    `streakCount,${state.streakCount || 0}`,
-    `bestStreak,${state.bestStreak || 0}`,
-    `bestSingleLoot,${state.bestSingleLoot || 0}`,
-    `daysPlayed,${state.daysPlayed || 1}`,
-    `dailyStreak,${state.dailyStreak || 1}`,
-    `lastPlayDay,"${String(state.lastPlayDay || "").replaceAll('"', '""')}"`,
-    `dailyBonusClaimedDay,"${String(state.dailyBonusClaimedDay || "").replaceAll('"', '""')}"`,
-    `lastTreasureChainDay,"${String(state.lastTreasureChainDay || "").replaceAll('"', '""')}"`,
-    `lootBonusPct,${state.lootBonusPct || 0}`,
-    `magnetCharges,${state.magnetCharges || 0}`,
-    `doubleLootCharges,${state.doubleLootCharges || 0}`,
-    `shield,${state.inventory?.shield || 0}`,
-    `magnet,${state.inventory?.magnet || 0}`,
-    `compass,${state.inventory?.compass || 0}`,
-    `rum,${state.inventory?.rum || 0}`,
-    `equippedTitleId,"${String(state.equippedTitleId || "ut_grumete").replaceAll('"', '""')}"`,
-    `pointerStyleId,"${String(state.pointerStyleId || "compass_gold").replaceAll('"', '""')}"`,
-    `json_b64,"${btoa(unescape(encodeURIComponent(JSON.stringify(payload))))}"`
-  ];
-  return rows.join("\n");
-}
-
-function importSaveCsv(csvText) {
-  const lines = String(csvText || "")
-    .split(/\r?\n/)
-    .map(l => l.trim())
-    .filter(Boolean);
-  if (lines.length < 2) return false;
-
-  const b64Line = lines.find(l => l.startsWith("json_b64,"));
-  if (b64Line) {
-    const rawB64 = b64Line.slice("json_b64,".length).trim().replace(/^"|"$/g, "").replaceAll('""', '"');
-    const jsonStr = decodeURIComponent(escape(atob(rawB64)));
-    return applyLoadedSave(JSON.parse(jsonStr));
-  }
-
-  const mapVals = {};
-  for (let i = 1; i < lines.length; i++) {
-    const commaIdx = lines[i].indexOf(",");
-    if (commaIdx === -1) continue;
-    const k = lines[i].slice(0, commaIdx).trim();
-    const v = lines[i].slice(commaIdx + 1).trim().replace(/^"|"$/g, "").replaceAll('""', '"');
-    mapVals[k] = v;
-  }
-
-  const partialSave = {
-    berries: Number.isFinite(Number(mapVals.berries)) ? Number(mapVals.berries) : state.berries,
-    openedCount: Number.isFinite(Number(mapVals.openedCount)) ? Number(mapVals.openedCount) : state.openedCount,
-    enemiesWonCount: Number.isFinite(Number(mapVals.enemiesWonCount)) ? Number(mapVals.enemiesWonCount) : state.enemiesWonCount,
-    streakCount: Number.isFinite(Number(mapVals.streakCount)) ? Number(mapVals.streakCount) : state.streakCount,
-    bestStreak: Number.isFinite(Number(mapVals.bestStreak)) ? Number(mapVals.bestStreak) : state.bestStreak,
-    bestSingleLoot: Number.isFinite(Number(mapVals.bestSingleLoot)) ? Number(mapVals.bestSingleLoot) : state.bestSingleLoot,
-    daysPlayed: Number.isFinite(Number(mapVals.daysPlayed)) ? Number(mapVals.daysPlayed) : state.daysPlayed,
-    dailyStreak: Number.isFinite(Number(mapVals.dailyStreak)) ? Number(mapVals.dailyStreak) : state.dailyStreak,
-    lastPlayDay: mapVals.lastPlayDay || state.lastPlayDay,
-    dailyBonusClaimedDay: mapVals.dailyBonusClaimedDay || state.dailyBonusClaimedDay,
-    lastTreasureChainDay: mapVals.lastTreasureChainDay || state.lastTreasureChainDay,
-    lootBonusPct: Number.isFinite(Number(mapVals.lootBonusPct)) ? Number(mapVals.lootBonusPct) : state.lootBonusPct,
-    magnetCharges: Number.isFinite(Number(mapVals.magnetCharges)) ? Number(mapVals.magnetCharges) : state.magnetCharges,
-    doubleLootCharges: Number.isFinite(Number(mapVals.doubleLootCharges)) ? Number(mapVals.doubleLootCharges) : state.doubleLootCharges,
-    equippedTitleId: mapVals.equippedTitleId || state.equippedTitleId,
-    pointerStyleId: mapVals.pointerStyleId || state.pointerStyleId,
-    inventory: {
-      shield: Number.isFinite(Number(mapVals.shield)) ? Number(mapVals.shield) : (state.inventory?.shield || 0),
-      magnet: Number.isFinite(Number(mapVals.magnet)) ? Number(mapVals.magnet) : (state.inventory?.magnet || 0),
-      compass: Number.isFinite(Number(mapVals.compass)) ? Number(mapVals.compass) : (state.inventory?.compass || 0),
-      rum: Number.isFinite(Number(mapVals.rum)) ? Number(mapVals.rum) : (state.inventory?.rum || 0)
-    }
-  };
-  return applyLoadedSave(partialSave);
-}
-
 function getFunnyNickname() {
   const eq = getEquippedTitleObj();
   return eq ? eq.title : "Grumete de Guardia con Resaca";
@@ -581,8 +502,8 @@ function claimDailyBonus() {
   playFeedback("open");
   saveProgress();
   updateHud();
-  renderInventorySheet();
-  showToast(`📅 ¡Bitácora diaria cobrada! +${reward} Berries (Día ${state.daysPlayed} · Racha ${state.dailyStreak}d)`);
+  renderMissionsSheet();
+  showToast(`📅 ¡Bonus diario cobrado! +${reward} Berries (Día ${state.daysPlayed} · Racha ${state.dailyStreak}d)`);
 }
 
 function togglePinMemory(idx) {
@@ -1613,6 +1534,10 @@ modalBackdrop.addEventListener("click", e => {
 
 function renderMissionsSheet() {
   syncDailyTracker();
+  const dailyReady = state.dailyBonusClaimedDay !== getLocalDayKey();
+  const streakBonus = Math.min(5, state.dailyStreak || 1) * 60;
+  const dailyReward = 180 + streakBonus;
+
   const rows = state.missions.map(m => {
     const pct = Math.min(100, Math.round((m.progress / m.target) * 100));
     const ready = !m.claimed && m.progress >= m.target;
@@ -1665,8 +1590,15 @@ function renderMissionsSheet() {
 
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin: 0;">Misiones y Búsqueda del Tesoro</h3>
+      <h3 style="margin: 0;">Misiones y Bonus Diario</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
+    </div>
+    <div class="card-row" style="border-color:rgba(251,191,36,0.45);background:rgba(251,191,36,0.08);">
+      <div>
+        <div class="card-title">📅 Bonus Diario · Día ${state.daysPlayed} (Racha ${state.dailyStreak}d)</div>
+        <div class="card-sub">${dailyReady ? `Recompensa lista hoy: +${dailyReward} Berries` : "Ya cobraste el bonus diario de hoy · Vuelve mañana"}</div>
+      </div>
+      <button class="btn-gold" ${!dailyReady ? "disabled" : ""} onclick="claimDailyBonus()">${dailyReady ? `Cobrar +${dailyReward} 💰` : "Cobrado hoy"}</button>
     </div>
     <div class="card-row" style="border-color:rgba(251,191,36,0.45);background:rgba(251,191,36,0.08);">
       <div>
@@ -1693,9 +1625,6 @@ function renderInventorySheet() {
   const wanted = getWantedTier();
   const ownedCrew = state.collectedCrew || [];
   const crewBonusPct = Math.min(20, ownedCrew.length * 2);
-  const dailyReady = state.dailyBonusClaimedDay !== getLocalDayKey();
-  const streakBonus = Math.min(5, state.dailyStreak || 1) * 60;
-  const dailyReward = 180 + streakBonus;
 
   const consumableHtml = Object.values(ITEM_CATALOG).map(it => {
     const qty = state.inventory[it.id] || 0;
@@ -1780,10 +1709,9 @@ function renderInventorySheet() {
 
     <div class="card-row" style="border-color:rgba(251,191,36,0.45);background:rgba(251,191,36,0.08);">
       <div>
-        <div class="card-title">📅 Día ${state.daysPlayed} · Racha: ${state.dailyStreak}d · ${wanted.emoji} ${wanted.title}</div>
-        <div class="card-sub">Apodo: <strong style="color:#fde68a;">"${getFunnyNickname()}"</strong> · ${dailyReady ? `Bonus diario disponible: +${dailyReward} 💰` : "Bonus diario de hoy cobrado"}</div>
+        <div class="card-title">${wanted.emoji} ${wanted.title} · Apodo: "${getFunnyNickname()}"</div>
+        <div class="card-sub">Reclama tu bonus diario en la pestaña <strong>Misiones</strong>.</div>
       </div>
-      <button class="btn-gold" ${!dailyReady ? "disabled" : ""} onclick="claimDailyBonus()">${dailyReady ? `Cobrar +${dailyReward} 💰` : "Cobrado hoy"}</button>
     </div>
 
     <div class="section-label">Territorios conquistados (${(state.territories || []).length})</div>
@@ -1953,12 +1881,24 @@ function renderShopSheet() {
   `);
 }
 
+function applyJsonSaveString(rawText) {
+  const parsed = JSON.parse(rawText);
+  if (!applyLoadedSave(parsed)) throw new Error();
+  if (state.activeChain && !state.chests.some(c => c.id === state.activeChain.chestId && !c.opened)) {
+    state.activeChain = null;
+  }
+  saveProgress();
+  renderTerritories();
+  renderMemories();
+  updateHud();
+  showToast("¡Partida JSON importada correctamente!");
+}
+
 function renderConfigSheet() {
   const jsonText = JSON.stringify(exportSaveData());
-  const csvText = exportSaveCsv();
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin: 0;">Ajustes, GPS y Respaldo</h3>
+      <h3 style="margin: 0;">Ajustes, GPS y Respaldo JSON</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
     </div>
     <label class="toggle-line">
@@ -1996,25 +1936,20 @@ function renderConfigSheet() {
     </div>
     <div class="control-row">
       <button class="btn-secondary" id="enableCompassBtn" title="Gira la flecha según hacia dónde apunta tu móvil">🧭 Brújula del móvil</button>
-      <button class="btn-secondary" id="simWalkBtn">Simular paso</button>
       <button class="btn-secondary" id="resetSaveBtn">Borrar partida</button>
     </div>
 
     <div class="section-label">Respaldo JSON</div>
-    <div class="card-sub">Copia este texto para guardar tu partida o pégalo para restaurarla en otro móvil.</div>
+    <div class="card-sub">Selecciona un archivo .json desde el móvil o pega/copia el JSON directamente.</div>
+    <input type="file" id="jsonFileInput" accept=".json,application/json" style="display:none;" />
+    <div class="control-row" style="margin-top:0;margin-bottom:8px;">
+      <button class="btn-secondary" id="pickJsonFileBtn">📂 Seleccionar .json</button>
+      <button class="btn-secondary" id="downloadJsonBtn">💾 Descargar .json</button>
+    </div>
     <textarea class="json-box" id="saveJsonBox">${jsonText}</textarea>
     <div class="control-row">
       <button class="btn-secondary" id="copySaveBtn">Copiar JSON</button>
       <button class="btn-gold" id="importSaveBtn">Importar JSON</button>
-    </div>
-
-    <div class="section-label">Respaldo CSV</div>
-    <div class="card-sub">Exporta o importa tu partida en formato CSV (incluye todo el estado codificado y campos legibles).</div>
-    <textarea class="json-box" id="saveCsvBox">${csvText}</textarea>
-    <div class="control-row">
-      <button class="btn-secondary" id="copyCsvBtn">Copiar CSV</button>
-      <button class="btn-secondary" id="downloadCsvBtn">Descargar CSV</button>
-      <button class="btn-gold" id="importCsvBtn">Importar CSV</button>
     </div>
   `);
 
@@ -2045,14 +1980,31 @@ function renderConfigSheet() {
   document.getElementById("enableCompassBtn").onclick = () => {
     enableDeviceCompass();
   };
-  document.getElementById("simWalkBtn").onclick = () => {
-    const target = state.chests.find(c => c.id === state.selectedChestId && !c.opened);
-    if (!target) return showToast("No hay objetivo seleccionado");
-    const nextLat = state.lat + (target.lat - state.lat) * 0.45;
-    const nextLon = state.lon + (target.lon - state.lon) * 0.45;
-    setPosition(nextLat, nextLon, false, null);
-    map.panTo([nextLat, nextLon]);
-    showToast("Avanzando en modo prueba...");
+  document.getElementById("pickJsonFileBtn").onclick = () => {
+    document.getElementById("jsonFileInput").click();
+  };
+  document.getElementById("jsonFileInput").onchange = async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const txt = await file.text();
+      document.getElementById("saveJsonBox").value = txt;
+      applyJsonSaveString(txt);
+    } catch (_) {
+      showToast("No se pudo leer el archivo JSON");
+    } finally {
+      e.target.value = "";
+    }
+  };
+  document.getElementById("downloadJsonBtn").onclick = () => {
+    const blob = new Blob([JSON.stringify(exportSaveData(), null, 2)], { type: "application/json;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `grand-line-go-${getLocalDayKey()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("JSON descargado");
   };
   document.getElementById("copySaveBtn").onclick = async () => {
     const box = document.getElementById("saveJsonBox");
@@ -2066,52 +2018,9 @@ function renderConfigSheet() {
   };
   document.getElementById("importSaveBtn").onclick = () => {
     try {
-      const parsed = JSON.parse(document.getElementById("saveJsonBox").value);
-      if (!applyLoadedSave(parsed)) throw new Error();
-      if (state.activeChain && !state.chests.some(c => c.id === state.activeChain.chestId && !c.opened)) {
-        state.activeChain = null;
-      }
-      saveProgress();
-      updateHud();
-      showToast("¡Partida JSON importada correctamente!");
+      applyJsonSaveString(document.getElementById("saveJsonBox").value);
     } catch (_) {
       showToast("El JSON no es válido");
-    }
-  };
-  document.getElementById("copyCsvBtn").onclick = async () => {
-    const box = document.getElementById("saveCsvBox");
-    box.select();
-    try {
-      await navigator.clipboard.writeText(box.value);
-      showToast("CSV copiado al portapapeles");
-    } catch (_) {
-      showToast("Selecciona y copia el CSV manualmente");
-    }
-  };
-  document.getElementById("downloadCsvBtn").onclick = () => {
-    const blob = new Blob([exportSaveCsv()], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `grand-line-go-${getLocalDayKey()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast("CSV descargado");
-  };
-  document.getElementById("importCsvBtn").onclick = () => {
-    try {
-      const ok = importSaveCsv(document.getElementById("saveCsvBox").value);
-      if (!ok) throw new Error();
-      if (state.activeChain && !state.chests.some(c => c.id === state.activeChain.chestId && !c.opened)) {
-        state.activeChain = null;
-      }
-      saveProgress();
-      renderTerritories();
-      renderMemories();
-      updateHud();
-      showToast("¡Partida CSV importada correctamente!");
-    } catch (_) {
-      showToast("El CSV no es válido");
     }
   };
   document.getElementById("resetSaveBtn").onclick = () => {
