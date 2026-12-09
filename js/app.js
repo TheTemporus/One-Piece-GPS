@@ -1590,7 +1590,7 @@ function renderMissionsSheet() {
 
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin: 0;">Misiones y Bonus Diario</h3>
+      <h3 style="margin: 0;">Misiones</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
     </div>
     <div class="card-row" style="border-color:rgba(251,191,36,0.45);background:rgba(251,191,36,0.08);">
@@ -1703,15 +1703,8 @@ function renderInventorySheet() {
 
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin: 0;">Equipo del Día</h3>
+      <h3 style="margin: 0;">Equipo</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
-    </div>
-
-    <div class="card-row" style="border-color:rgba(251,191,36,0.45);background:rgba(251,191,36,0.08);">
-      <div>
-        <div class="card-title">${wanted.emoji} ${wanted.title} · Apodo: "${getFunnyNickname()}"</div>
-        <div class="card-sub">Reclama tu bonus diario en la pestaña <strong>Misiones</strong>.</div>
-      </div>
     </div>
 
     <div class="section-label">Territorios conquistados (${(state.territories || []).length})</div>
@@ -1869,7 +1862,7 @@ function renderShopSheet() {
 
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin: 0;">Tienda del Grand Line</h3>
+      <h3 style="margin: 0;">Tienda</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
     </div>
     <div class="card-sub" style="margin-top:0;">
@@ -1898,7 +1891,7 @@ function renderConfigSheet() {
   const jsonText = JSON.stringify(exportSaveData());
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin: 0;">Ajustes, GPS y Respaldo JSON</h3>
+      <h3 style="margin: 0;">Ajustes</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
     </div>
     <label class="toggle-line">
