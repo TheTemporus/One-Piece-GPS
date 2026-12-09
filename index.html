@@ -13,6 +13,7 @@
       --sea: #0ea5e9;
       --crimson: #ef4444;
       --emerald: #10b981;
+      --purple: #a855f7;
       --text: #f8fafc;
       --muted: #94a3b8;
     }
@@ -71,17 +72,12 @@
       font-weight: 800;
     }
 
-    .acc-bad {
-      color: #fca5a5;
-    }
-
-    .acc-ok {
-      color: #6ee7b7;
-    }
+    .acc-bad { color: #fca5a5; }
+    .acc-ok { color: #6ee7b7; }
 
     .logpose-bar {
       position: fixed;
-      top: 66px;
+      top: 64px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 900;
@@ -148,7 +144,7 @@
 
     .buff-strip {
       position: fixed;
-      top: 126px;
+      top: 124px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 900;
@@ -169,6 +165,12 @@
       padding: 4px 10px;
       border-radius: 999px;
       backdrop-filter: blur(8px);
+    }
+
+    .buff-tag.gold-tag {
+      background: rgba(251, 191, 36, 0.2);
+      border-color: rgba(251, 191, 36, 0.45);
+      color: #fde68a;
     }
 
     .fab-stack {
@@ -212,15 +214,15 @@
     }
 
     .dock-inner {
-      width: min(100%, 500px);
+      width: min(100%, 520px);
       background: var(--bg-card);
       backdrop-filter: blur(14px);
       border: 1px solid var(--border-glass);
       border-radius: 24px;
       padding: 7px;
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 4px;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 3px;
       box-shadow: 0 14px 35px rgba(0, 0, 0, 0.45);
     }
 
@@ -228,24 +230,40 @@
       border: none;
       background: transparent;
       color: var(--muted);
-      border-radius: 17px;
+      border-radius: 16px;
       padding: 7px 2px;
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 3px;
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 700;
       cursor: pointer;
+      position: relative;
     }
 
     .dock-btn span.ico {
-      font-size: 17px;
+      font-size: 16px;
     }
 
     .dock-btn.active {
       background: rgba(251, 191, 36, 0.16);
       color: var(--gold);
+    }
+
+    .dot-alert {
+      position: absolute;
+      top: 5px;
+      right: 12px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #ef4444;
+      display: none;
+    }
+
+    .dot-alert.show {
+      display: block;
     }
 
     .encounter-banner {
@@ -273,6 +291,14 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+    }
+
+    .encounter-card.cursed {
+      border-color: var(--purple);
+    }
+
+    .encounter-card.enemy {
+      border-color: var(--crimson);
     }
 
     .btn-gold {
@@ -309,7 +335,7 @@
 
     .sheet {
       width: min(100%, 540px);
-      max-height: 83vh;
+      max-height: 85vh;
       overflow-y: auto;
       background: #0f172a;
       border-top-left-radius: 26px;
@@ -370,10 +396,12 @@
     .badge-wood { background: rgba(180, 83, 9, 0.25); color: #fcd34d; }
     .badge-silver { background: rgba(148, 163, 184, 0.25); color: #e2e8f0; }
     .badge-gold { background: rgba(251, 191, 36, 0.28); color: #fde047; }
+    .badge-cursed { background: rgba(168, 85, 247, 0.28); color: #e9d5ff; }
+    .badge-enemy { background: rgba(239, 68, 68, 0.28); color: #fecaca; }
 
     .toast {
       position: fixed;
-      top: 162px;
+      top: 160px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 1200;
@@ -423,6 +451,59 @@
       box-shadow: 0 0 0 7px rgba(251, 191, 36, 0.35), 0 6px 16px rgba(0, 0, 0, 0.5);
     }
 
+    .chest-marker.cursed-glow {
+      border-color: #c084fc;
+      box-shadow: 0 0 0 7px rgba(168, 85, 247, 0.35), 0 6px 16px rgba(0, 0, 0, 0.5);
+    }
+
+    .chest-marker.enemy-glow {
+      border-color: #f87171;
+      box-shadow: 0 0 0 7px rgba(239, 68, 68, 0.35), 0 6px 16px rgba(0, 0, 0, 0.5);
+    }
+
+    .memory-marker {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: rgba(30, 41, 59, 0.92);
+      border: 2px solid #38bdf8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      opacity: 0.92;
+    }
+
+    .memory-marker.pinned-glow {
+      border-color: #fbbf24;
+      background: rgba(120, 53, 15, 0.92);
+      box-shadow: 0 0 0 5px rgba(251, 191, 36, 0.28), 0 4px 12px rgba(0, 0, 0, 0.5);
+    }
+
+    .memory-marker.landmark-glow {
+      border-color: #34d399;
+      background: rgba(6, 78, 59, 0.92);
+      box-shadow: 0 0 0 5px rgba(52, 211, 153, 0.28), 0 4px 12px rgba(0, 0, 0, 0.5);
+    }
+
+    .icon-action-btn {
+      border: 1px solid var(--border-glass);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 6px 9px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .icon-action-btn.is-active {
+      border-color: var(--gold);
+      background: rgba(251, 191, 36, 0.2);
+      color: #fde68a;
+    }
+
     .control-row {
       display: flex;
       gap: 8px;
@@ -439,6 +520,11 @@
       font-size: 12px;
       font-weight: 700;
       cursor: pointer;
+    }
+
+    .btn-secondary:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
     }
 
     .section-label {
@@ -462,6 +548,122 @@
       margin-bottom: 8px;
       font-size: 13px;
       font-weight: 600;
+    }
+
+    .progress-bar {
+      width: 100%;
+      height: 7px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #fbbf24, #10b981);
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+
+    textarea.json-box {
+      width: 100%;
+      min-height: 92px;
+      background: rgba(2, 6, 23, 0.85);
+      border: 1px solid var(--border-glass);
+      border-radius: 12px;
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      padding: 8px;
+      margin-top: 8px;
+      resize: vertical;
+    }
+
+    /* Minijuegos */
+    .mg-box {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 18px;
+      padding: 16px;
+      text-align: center;
+    }
+
+    .pulse-track {
+      position: relative;
+      width: 100%;
+      height: 30px;
+      background: #020617;
+      border-radius: 999px;
+      border: 1px solid var(--border-glass);
+      overflow: hidden;
+      margin: 14px 0;
+    }
+
+    .pulse-zone {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 38%;
+      width: 24%;
+      background: rgba(251, 191, 36, 0.35);
+      border-left: 2px solid var(--gold);
+      border-right: 2px solid var(--gold);
+    }
+
+    .pulse-needle {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      width: 10px;
+      border-radius: 999px;
+      background: #38bdf8;
+      box-shadow: 0 0 10px #38bdf8;
+      left: 0%;
+    }
+
+    .duel-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .duel-btn {
+      border: 1px solid var(--border-glass);
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text);
+      border-radius: 14px;
+      padding: 12px 6px;
+      font-weight: 800;
+      font-size: 12px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .loot-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .loot-tile {
+      border: 1px solid var(--border-glass);
+      background: rgba(15, 23, 42, 0.9);
+      border-radius: 14px;
+      padding: 14px 6px;
+      font-size: 24px;
+      cursor: pointer;
+      transition: transform 0.1s ease, opacity 0.15s ease;
+    }
+
+    .loot-tile.picked {
+      opacity: 0.25;
+      pointer-events: none;
     }
   </style>
 </head>
@@ -499,9 +701,9 @@
   <div class="toast" id="toast"></div>
 
   <div class="encounter-banner" id="encounterBanner">
-    <div class="encounter-card">
+    <div class="encounter-card" id="encounterCard">
       <div>
-        <div style="font-size: 11px; color: var(--gold); font-weight: 800;">¡AL ALCANCE!</div>
+        <div style="font-size: 11px; color: var(--gold); font-weight: 800;" id="encounterTag">¡AL ALCANCE!</div>
         <div style="font-size: 14px; font-weight: 700;" id="nearbyChestLabel">Cofre cercano</div>
       </div>
       <button class="btn-gold" id="openNearbyBtn">Abrir</button>
@@ -510,7 +712,7 @@
 
   <div class="fab-stack">
     <button class="fab-btn" id="centerBtn" title="Centrar GPS">🎯</button>
-    <button class="fab-btn" id="respawnBtn" title="Nuevos cofres">🎲</button>
+    <button class="fab-btn" id="respawnBtn" title="Nuevos encuentros">🎲</button>
   </div>
 
   <div class="dock-bottom">
@@ -521,11 +723,16 @@
       </button>
       <button class="dock-btn" data-tab="chests" id="tabChests">
         <span class="ico">🧰</span>
-        <span>Cofres</span>
+        <span>Radar</span>
+      </button>
+      <button class="dock-btn" data-tab="quests" id="tabQuests">
+        <span class="ico">📜</span>
+        <span>Misiones</span>
+        <span class="dot-alert" id="questDot"></span>
       </button>
       <button class="dock-btn" data-tab="bag" id="tabBag">
         <span class="ico">🎒</span>
-        <span>Inventario</span>
+        <span>Equipo</span>
       </button>
       <button class="dock-btn" data-tab="shop" id="tabShop">
         <span class="ico">🛒</span>
@@ -544,29 +751,41 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    const STORAGE_KEY = "grand_line_go_save_v3";
+    const STORAGE_KEY = "grand_line_go_save_v7";
+    const POI_CACHE_KEY = "grand_line_go_poi_cache_v1";
     const BASE_RADIUS_METERS = 35;
+    const AUTO_SPAWN_INTERVAL_MS = 5 * 60 * 1000;
+    const MAX_ACTIVE_NODES = 13;
+    const MAX_MEMORY_BASE = 250;
+    const POI_MATCH_METERS = 180;
 
     const ITEM_CATALOG = {
       shield: {
         id: "shield",
         name: "Escudo de Tripulación",
         emoji: "🛡️",
-        desc: "Anula el próximo cofre trampa de Buggy o la Marina.",
+        desc: "Anula derrotas en minijuegos, trampas o emboscadas.",
         usable: false
       },
       magnet: {
         id: "magnet",
         name: "Imán de Tesoros",
         emoji: "🧲",
-        desc: "Aumenta +35 m el radio de apertura durante 3 cofres.",
+        desc: "Aumenta +35 m el radio de alcance durante 3 encuentros.",
         usable: true
       },
       compass: {
         id: "compass",
         name: "Brújula del Nuevo Mundo",
         emoji: "🧭",
-        desc: "Apunta el Log Pose directo al cofre más valioso del mapa.",
+        desc: "Apunta el Log Pose directo al encuentro más valioso.",
+        usable: true
+      },
+      rum: {
+        id: "rum",
+        name: "Barril de Sake de Binks",
+        emoji: "🍶",
+        desc: "Duplica (x2) los Berries de los próximos 2 encuentros.",
         usable: true
       }
     };
@@ -577,7 +796,7 @@
         name: "Escudo de Tripulación",
         emoji: "🛡️",
         price: 250,
-        desc: "Te salva de perder Berries en una trampa.",
+        desc: "Te salva de perder Berries o racha si fallas un minijuego.",
         type: "item",
         itemId: "shield"
       },
@@ -586,7 +805,7 @@
         name: "Imán de Tesoros",
         emoji: "🧲",
         price: 300,
-        desc: "+35 m de alcance para abrir cofres (3 usos).",
+        desc: "+35 m de alcance para cofres y enemigos (3 usos).",
         type: "item",
         itemId: "magnet"
       },
@@ -595,9 +814,18 @@
         name: "Brújula del Nuevo Mundo",
         emoji: "🧭",
         price: 200,
-        desc: "Fija el Log Pose en el mejor cofre disponible.",
+        desc: "Fija el Log Pose en el mejor objetivo disponible.",
         type: "item",
         itemId: "compass"
+      },
+      {
+        id: "buy_rum",
+        name: "Barril de Sake de Binks",
+        emoji: "🍶",
+        price: 420,
+        desc: "x2 Berries en los siguientes 2 encuentros ganados.",
+        type: "item",
+        itemId: "rum"
       },
       {
         id: "spawn_gold",
@@ -612,10 +840,69 @@
         name: "Mejora: Botín de Capitán",
         emoji: "⚓",
         price: 700,
-        desc: "Sube +15% los Berries ganados en cada cofre.",
+        desc: "Sube +15% permanente los Berries ganados.",
         type: "loot_upgrade"
       }
     ];
+
+    const ENEMY_TEMPLATES = [
+      { name: "Buggy el Payaso", emoji: "🤡", mult: 3.2, penalty: 85 },
+      { name: "Patrulla de la Marina", emoji: "⚓", mult: 3.8, penalty: 100 },
+      { name: "Banda de Arlong", emoji: "🦈", mult: 4.6, penalty: 125 },
+      { name: "Cazarrecompensas Baroque", emoji: "🕶️", mult: 5.2, penalty: 140 }
+    ];
+
+    const RELIC_POOL = [
+      "Fruta Gomu Gomu (Réplica)",
+      "Fruta Mera Mera (Réplica)",
+      "Fruta Ope Ope (Réplica)",
+      "Poneglyph Fragmentado",
+      "Log Pose Eterno",
+      "Sable Wado Ichimonji",
+      "Sombrero de Paja Legendario",
+      "Vivre Card del Capitán"
+    ];
+
+    function defaultMissions() {
+      return [
+        {
+          id: "m_open_3",
+          title: "Saqueador Novato",
+          desc: "Completa 3 encuentros en tu travesía",
+          target: 3,
+          progress: 0,
+          rewardBerries: 350,
+          claimed: false
+        },
+        {
+          id: "m_enemy_2",
+          title: "Cazapiratas y Marinos",
+          desc: "Gana 2 minijuegos contra enemigos",
+          target: 2,
+          progress: 0,
+          rewardBerries: 550,
+          claimed: false
+        },
+        {
+          id: "m_gold_1",
+          title: "Fiebre del Oro",
+          desc: "Abre 1 Cofre de Oro o Maldito",
+          target: 1,
+          progress: 0,
+          rewardBerries: 600,
+          claimed: false
+        },
+        {
+          id: "m_streak_3",
+          title: "Racha Sin Miedo",
+          desc: "Encadena 3 victorias seguidas sin derrotas",
+          target: 3,
+          progress: 0,
+          rewardBerries: 500,
+          claimed: false
+        }
+      ];
+    }
 
     const state = {
       lat: 39.0465,
@@ -627,64 +914,148 @@
       compassActive: false,
       berries: 300,
       openedCount: 0,
+      enemiesWonCount: 0,
+      streakCount: 0,
       lootBonusPct: 0,
       magnetCharges: 0,
+      doubleLootCharges: 0,
       inventory: {
         shield: 1,
         magnet: 1,
-        compass: 1
+        compass: 1,
+        rum: 1
       },
       relics: [],
+      missions: defaultMissions(),
+      territories: [],
+      openedRecord: [],
       chests: [],
       selectedChestId: null,
       snapToOsm: true,
       filterPoorGps: true,
       smoothMarker: true,
       followCamera: false,
+      autoRespawn: true,
+      soundFeedback: true,
+      lastNearbyAlertId: null,
       maxPoorAccuracyMeters: 75,
       minMoveJitterMeters: 2.5,
       radiusMeters: 650
     };
 
+    let activeMinigameTimer = null;
+    let activeMinigameCleanup = null;
+
     function getActiveOpenRadius() {
       return BASE_RADIUS_METERS + (state.magnetCharges > 0 ? 35 : 0);
+    }
+
+    function playFeedback(type = "ping") {
+      if (!state.soundFeedback) return;
+      try {
+        if ("vibrate" in navigator) {
+          if (type === "open") navigator.vibrate([40, 30, 70]);
+          else if (type === "trap") navigator.vibrate([120, 50, 120]);
+          else navigator.vibrate(35);
+        }
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = playFeedback._ctx || (playFeedback._ctx = new AudioCtx());
+        if (ctx.state === "suspended") ctx.resume();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        const now = ctx.currentTime;
+        if (type === "open") {
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(520, now);
+          osc.frequency.exponentialRampToValueAtTime(880, now + 0.16);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+          osc.start(now);
+          osc.stop(now + 0.19);
+        } else if (type === "trap") {
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(220, now);
+          osc.frequency.exponentialRampToValueAtTime(110, now + 0.22);
+          gain.gain.setValueAtTime(0.07, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+          osc.start(now);
+          osc.stop(now + 0.25);
+        } else {
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(660, now);
+          gain.gain.setValueAtTime(0.05, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+          osc.start(now);
+          osc.stop(now + 0.12);
+        }
+      } catch (_) {}
+    }
+
+    function exportSaveData() {
+      return {
+        version: 6,
+        berries: state.berries,
+        openedCount: state.openedCount,
+        enemiesWonCount: state.enemiesWonCount,
+        streakCount: state.streakCount,
+        lootBonusPct: state.lootBonusPct,
+        magnetCharges: state.magnetCharges,
+        doubleLootCharges: state.doubleLootCharges,
+        inventory: state.inventory,
+        relics: state.relics,
+        missions: state.missions,
+        territories: state.territories,
+        openedRecord: state.openedRecord,
+        snapToOsm: state.snapToOsm,
+        filterPoorGps: state.filterPoorGps,
+        smoothMarker: state.smoothMarker,
+        followCamera: state.followCamera,
+        autoRespawn: state.autoRespawn,
+        soundFeedback: state.soundFeedback,
+        radiusMeters: state.radiusMeters
+      };
+    }
+
+    function applyLoadedSave(p) {
+      if (!p || typeof p !== "object") return false;
+      if (typeof p.berries === "number") state.berries = p.berries;
+      if (typeof p.openedCount === "number") state.openedCount = p.openedCount;
+      if (typeof p.enemiesWonCount === "number") state.enemiesWonCount = p.enemiesWonCount;
+      if (typeof p.streakCount === "number") state.streakCount = p.streakCount;
+      if (typeof p.lootBonusPct === "number") state.lootBonusPct = p.lootBonusPct;
+      if (typeof p.magnetCharges === "number") state.magnetCharges = p.magnetCharges;
+      if (typeof p.doubleLootCharges === "number") state.doubleLootCharges = p.doubleLootCharges;
+      if (p.inventory && typeof p.inventory === "object") {
+        state.inventory = { ...state.inventory, ...p.inventory };
+      }
+      if (Array.isArray(p.relics)) state.relics = p.relics;
+      if (Array.isArray(p.missions)) state.missions = p.missions;
+      if (Array.isArray(p.territories)) state.territories = p.territories;
+      if (Array.isArray(p.openedRecord)) state.openedRecord = p.openedRecord;
+      if (typeof p.snapToOsm === "boolean") state.snapToOsm = p.snapToOsm;
+      if (typeof p.filterPoorGps === "boolean") state.filterPoorGps = p.filterPoorGps;
+      if (typeof p.smoothMarker === "boolean") state.smoothMarker = p.smoothMarker;
+      if (typeof p.followCamera === "boolean") state.followCamera = p.followCamera;
+      if (typeof p.autoRespawn === "boolean") state.autoRespawn = p.autoRespawn;
+      if (typeof p.soundFeedback === "boolean") state.soundFeedback = p.soundFeedback;
+      if (typeof p.radiusMeters === "number") state.radiusMeters = p.radiusMeters;
+      return true;
     }
 
     function loadSave() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return;
-        const p = JSON.parse(raw);
-        if (typeof p.berries === "number") state.berries = p.berries;
-        if (typeof p.openedCount === "number") state.openedCount = p.openedCount;
-        if (typeof p.lootBonusPct === "number") state.lootBonusPct = p.lootBonusPct;
-        if (typeof p.magnetCharges === "number") state.magnetCharges = p.magnetCharges;
-        if (p.inventory && typeof p.inventory === "object") {
-          state.inventory = { ...state.inventory, ...p.inventory };
-        }
-        if (Array.isArray(p.relics)) state.relics = p.relics;
-        if (typeof p.snapToOsm === "boolean") state.snapToOsm = p.snapToOsm;
-        if (typeof p.filterPoorGps === "boolean") state.filterPoorGps = p.filterPoorGps;
-        if (typeof p.smoothMarker === "boolean") state.smoothMarker = p.smoothMarker;
-        if (typeof p.followCamera === "boolean") state.followCamera = p.followCamera;
-        if (typeof p.radiusMeters === "number") state.radiusMeters = p.radiusMeters;
+        applyLoadedSave(JSON.parse(raw));
       } catch (_) {}
     }
 
     function saveProgress() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        berries: state.berries,
-        openedCount: state.openedCount,
-        lootBonusPct: state.lootBonusPct,
-        magnetCharges: state.magnetCharges,
-        inventory: state.inventory,
-        relics: state.relics,
-        snapToOsm: state.snapToOsm,
-        filterPoorGps: state.filterPoorGps,
-        smoothMarker: state.smoothMarker,
-        followCamera: state.followCamera,
-        radiusMeters: state.radiusMeters
-      }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(exportSaveData()));
     }
 
     function showToast(msg) {
@@ -692,7 +1063,7 @@
       el.textContent = msg;
       el.classList.add("show");
       clearTimeout(showToast._t);
-      showToast._t = setTimeout(() => el.classList.remove("show"), 2500);
+      showToast._t = setTimeout(() => el.classList.remove("show"), 2800);
     }
 
     const map = L.map("map", { zoomControl: false }).setView([state.lat, state.lon], 16);
@@ -726,7 +1097,222 @@
       dashArray: "4 4"
     }).addTo(map);
 
+    const targetRouteLine = L.polyline([], {
+      color: "#fbbf24",
+      weight: 3,
+      opacity: 0.78,
+      dashArray: "7 8"
+    }).addTo(map);
+
+    const territoryLayerGroup = L.layerGroup().addTo(map);
+    const memoryLayerGroup = L.layerGroup().addTo(map);
     const chestLayerGroup = L.layerGroup().addTo(map);
+
+    let showMemoryPins = true;
+    let memoryFilterMode = "all"; // "all" | "pinned" | "landmark"
+
+    function loadPoiCache() {
+      try {
+        const raw = localStorage.getItem(POI_CACHE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function savePoiCache(zones) {
+      try {
+        localStorage.setItem(POI_CACHE_KEY, JSON.stringify(zones.slice(0, 25)));
+      } catch (_) {}
+    }
+
+    async function ensureLandmarksCached(lat, lon) {
+      const zones = loadPoiCache();
+      const freshZone = zones.find(
+        z => distanceMeters(lat, lon, z.lat, z.lon) < 1500 &&
+             (Date.now() - (z.cachedAt || 0)) < 7 * 24 * 60 * 60 * 1000
+      );
+      if (freshZone) return freshZone.pois || [];
+
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return zones.flatMap(z => z.pois || []);
+      }
+
+      const query = `
+        [out:json][timeout:8];
+        (
+          node["tourism"~"attraction|museum|viewpoint|artwork"](around:1200,${lat},${lon});
+          way["tourism"~"attraction|museum|viewpoint"](around:1200,${lat},${lon});
+          node["historic"~"monument|memorial|castle|ruins|archaeological_site"](around:1200,${lat},${lon});
+          way["historic"~"monument|memorial|castle|ruins"](around:1200,${lat},${lon});
+        );
+        out center 40;
+      `;
+      try {
+        const url = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(query);
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("Overpass POI error");
+        const data = await res.json();
+        const pois = [];
+        for (const el of data.elements || []) {
+          const pLat = el.lat ?? el.center?.lat;
+          const pLon = el.lon ?? el.center?.lon;
+          const name = el.tags?.name || el.tags?.["name:es"] || el.tags?.["name:en"] || "Punto destacado";
+          if (typeof pLat === "number" && typeof pLon === "number") {
+            pois.push({ name, lat: pLat, lon: pLon });
+          }
+        }
+        const entry = { lat, lon, cachedAt: Date.now(), pois };
+        savePoiCache([entry, ...zones]);
+        return pois;
+      } catch (_) {
+        return zones.flatMap(z => z.pois || []);
+      }
+    }
+
+    function findNearbyLandmark(lat, lon) {
+      const zones = loadPoiCache();
+      let best = null;
+      for (const z of zones) {
+        for (const p of z.pois || []) {
+          const d = distanceMeters(lat, lon, p.lat, p.lon);
+          if (d <= POI_MATCH_METERS && (!best || d < best.dist)) {
+            best = { name: p.name, dist: Math.round(d) };
+          }
+        }
+      }
+      return best;
+    }
+
+    function pruneMemoriesSmart(list) {
+      const protectedItems = list.filter(item => Boolean(item.pinned || item.highlight));
+      const normalItems = list.filter(item => !item.pinned && !item.highlight);
+      const allowedNormal = Math.max(0, MAX_MEMORY_BASE - protectedItems.length);
+      const keptNormal = normalItems.slice(0, allowedNormal);
+      const keptSet = new Set([...protectedItems, ...keptNormal]);
+      return list.filter(item => keptSet.has(item));
+    }
+
+    function togglePinMemory(idx) {
+      const list = state.openedRecord || [];
+      if (!list[idx]) return;
+      list[idx].pinned = !list[idx].pinned;
+      state.openedRecord = pruneMemoriesSmart(list);
+      saveProgress();
+      renderMemories();
+      renderInventorySheet();
+      showToast(list[idx].pinned ? "📌 Recuerdo fijado (protegido)" : "Recuerdo desfijado");
+    }
+
+    function formatMemoryCoords(lat, lon) {
+      if (typeof lat !== "number" || typeof lon !== "number") return "Sin coordenadas guardadas";
+      return `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+    }
+
+    function getFilteredMemories() {
+      const list = state.openedRecord || [];
+      if (memoryFilterMode === "pinned") return list.filter(x => Boolean(x.pinned));
+      if (memoryFilterMode === "landmark") return list.filter(x => Boolean(x.highlight));
+      return list;
+    }
+
+    function renderMemories() {
+      memoryLayerGroup.clearLayers();
+      if (!showMemoryPins) return;
+      const list = getFilteredMemories();
+      for (const item of list) {
+        if (typeof item.lat !== "number" || typeof item.lon !== "number") continue;
+        const whenStr = item.at
+          ? new Date(item.at).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+          : "Recuerdo";
+        const glowClass = item.pinned ? " pinned-glow" : (item.highlight ? " landmark-glow" : "");
+        const pinGlyph = item.pinned ? "📌" : (item.highlight ? "🏛️" : "📍");
+        const extraTag = item.highlightName ? `<br/><span style="color:#6ee7b7;font-size:11px;">🏛️ ${item.highlightName}</span>` : "";
+        const icon = L.divIcon({
+          className: "",
+          html: `<div class="memory-marker${glowClass}">${pinGlyph}</div>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        });
+        L.marker([item.lat, item.lon], { icon })
+          .bindPopup(`<strong>${pinGlyph} ${item.title}</strong><br/><span style="font-size:12px;">${item.rarity || "Encuentro"} · ${whenStr}</span>${extraTag}`)
+          .addTo(memoryLayerGroup);
+      }
+    }
+
+    function focusMemoryLocation(idx) {
+      const item = (state.openedRecord || [])[idx];
+      if (!item || typeof item.lat !== "number" || typeof item.lon !== "number") {
+        showToast("Este recuerdo no tiene ubicación guardada");
+        return;
+      }
+      showMemoryPins = true;
+      renderMemories();
+      closeSheet();
+      map.setView([item.lat, item.lon], 17);
+      showToast(`📍 ${item.title}`);
+    }
+
+    function renderTerritories() {
+      territoryLayerGroup.clearLayers();
+      for (const t of state.territories || []) {
+        L.circle([t.lat, t.lon], {
+          radius: t.radius || 75,
+          color: "#10b981",
+          fillColor: "#10b981",
+          fillOpacity: 0.16,
+          weight: 2,
+          dashArray: "5 5"
+        })
+          .bindTooltip(`🏴‍☠️ ${t.name} (+${t.income || 25} Berries)`, { direction: "top" })
+          .addTo(territoryLayerGroup);
+      }
+    }
+
+    function claimTerritoryForChest(chest) {
+      const existingIdx = (state.territories || []).findIndex(
+        t => distanceMeters(t.lat, t.lon, chest.lat, chest.lon) < 95
+      );
+      const isEnemy = chest.rarity.kind === "enemy";
+      const zoneName = isEnemy ? `Bastión de ${chest.title}` : `Caleta de ${chest.title}`;
+      const income = isEnemy ? 45 : (chest.rarity.id === "gold" || chest.rarity.id === "cursed" ? 40 : 25);
+
+      if (existingIdx >= 0) {
+        const prev = state.territories[existingIdx];
+        prev.level = (prev.level || 1) + 1;
+        prev.income = (prev.income || 25) + 15;
+        prev.radius = Math.min(130, (prev.radius || 75) + 10);
+        renderTerritories();
+        return `Territorio reforzado Nv.${prev.level} (+${prev.income} Berries)`;
+      } else {
+        state.territories.unshift({
+          id: `terr_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          name: zoneName,
+          lat: chest.lat,
+          lon: chest.lon,
+          radius: 75,
+          level: 1,
+          income
+        });
+        state.territories = state.territories.slice(0, 20);
+        renderTerritories();
+        return `¡Nuevo territorio conquistado: ${zoneName}!`;
+      }
+    }
+
+    function collectTerritoryIncome() {
+      const total = (state.territories || []).reduce((acc, t) => acc + (t.income || 25), 0);
+      if (total <= 0) {
+        showToast("Aún no tienes territorios conquistados");
+        return;
+      }
+      state.berries += total;
+      playFeedback("open");
+      saveProgress();
+      updateHud();
+      showToast(`¡Tributo de territorios: +${total} Berries!`);
+    }
 
     function distanceMeters(lat1, lon1, lat2, lon2) {
       const R = 6371000;
@@ -782,20 +1368,30 @@
       return pts;
     }
 
-    function pickRarity(forcedId = null) {
+    function pickEncounter(forcedId = null) {
       if (forcedId === "gold") {
-        return { id: "gold", name: "Cofre de Oro", emoji: "👑", badge: "badge-gold" };
+        return { kind: "chest", id: "gold", name: "Cofre de Oro", emoji: "👑", badge: "badge-gold", mult: 5, penalty: 90 };
+      }
+      if (forcedId === "enemy") {
+        const e = ENEMY_TEMPLATES[Math.floor(Math.random() * ENEMY_TEMPLATES.length)];
+        return { kind: "enemy", id: "enemy", name: e.name, emoji: e.emoji, badge: "badge-enemy", mult: e.mult, penalty: e.penalty };
       }
       const r = Math.random();
-      if (r < 0.6) return { id: "wood", name: "Cofre de Madera", emoji: "📦", badge: "badge-wood" };
-      if (r < 0.9) return { id: "silver", name: "Cofre de Plata", emoji: "🧰", badge: "badge-silver" };
-      return { id: "gold", name: "Cofre de Oro", emoji: "👑", badge: "badge-gold" };
+      if (r < 0.28) {
+        const e = ENEMY_TEMPLATES[Math.floor(Math.random() * ENEMY_TEMPLATES.length)];
+        return { kind: "enemy", id: "enemy", name: e.name, emoji: e.emoji, badge: "badge-enemy", mult: e.mult, penalty: e.penalty };
+      }
+      if (r < 0.64) return { kind: "chest", id: "wood", name: "Cofre de Madera", emoji: "📦", badge: "badge-wood", mult: 1, penalty: 60 };
+      if (r < 0.84) return { kind: "chest", id: "silver", name: "Cofre de Plata", emoji: "🧰", badge: "badge-silver", mult: 2.5, penalty: 85 };
+      if (r < 0.93) return { kind: "chest", id: "gold", name: "Cofre de Oro", emoji: "👑", badge: "badge-gold", mult: 5, penalty: 110 };
+      return { kind: "chest", id: "cursed", name: "Cofre Maldito Marina", emoji: "☠️", badge: "badge-cursed", mult: 6.5, penalty: 150 };
     }
 
-    async function generateChests(count = 7) {
+    async function generateChests(count = 8, appendMode = false) {
       const names = [
         "Arrecife Perdido", "Caleta del Vigía", "Cueva del Trueno",
-        "Islote de Sal", "Ensenada Pirata", "Roca del Capitán", "Atolón Nebuloso"
+        "Islote de Sal", "Ensenada Pirata", "Roca del Capitán",
+        "Atolón Nebuloso", "Bastión Marino", "Cabo del Pose"
       ];
       let candidates = [];
       if (state.snapToOsm) {
@@ -806,38 +1402,56 @@
         }
       }
 
-      const nextChests = [];
+      const generated = [];
+      const recentlyOpened = state.openedRecord || [];
       for (let i = 0; i < count; i++) {
-        const pt = candidates.length > 0
+        let pt = candidates.length > 0
           ? candidates[Math.floor(Math.random() * candidates.length)]
-          : randomPointAround(state.lat, state.lon, 80, state.radiusMeters);
-        const rarity = pickRarity();
-        nextChests.push({
+          : randomPointAround(state.lat, state.lon, 75, state.radiusMeters);
+        if (recentlyOpened.some(o => distanceMeters(o.lat, o.lon, pt.lat, pt.lon) < 28)) {
+          pt = randomPointAround(state.lat, state.lon, 95, state.radiusMeters);
+        }
+        const enc = pickEncounter();
+        const label = enc.kind === "enemy"
+          ? enc.name
+          : `${names[(i + Math.floor(Math.random() * names.length)) % names.length]}`;
+        generated.push({
           id: `${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
-          title: `${names[i % names.length]} #${i + 1}`,
+          title: label,
           lat: pt.lat,
           lon: pt.lon,
-          rarity,
+          rarity: enc,
           opened: false
         });
       }
 
-      state.chests = nextChests;
-      state.selectedChestId = nextChests[0]?.id || null;
-      renderChests();
-      updateHud();
-      showToast("¡Nuevos cofres aparecidos en el mapa!");
+      if (appendMode) {
+        const existingOpen = state.chests.filter(c => !c.opened);
+        state.chests = [...existingOpen, ...generated].slice(0, MAX_ACTIVE_NODES);
+        if (!state.selectedChestId && state.chests.length > 0) {
+          state.selectedChestId = state.chests[0].id;
+        }
+        renderChests();
+        updateHud();
+        showToast(`¡+${generated.length} encuentros nuevos en la zona!`);
+      } else {
+        state.chests = generated;
+        state.selectedChestId = generated[0]?.id || null;
+        renderChests();
+        updateHud();
+        showToast("¡Nuevos cofres y enemigos en el radar!");
+      }
     }
 
     function spawnGoldChestNearby() {
-      const pt = randomPointAround(state.lat, state.lon, 60, 180);
-      const rarity = pickRarity("gold");
+      const pt = randomPointAround(state.lat, state.lon, 55, 170);
+      const enc = pickEncounter("gold");
       const chest = {
         id: `gold_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
         title: "Cofre Real Invocado",
         lat: pt.lat,
         lon: pt.lon,
-        rarity,
+        rarity: enc,
         opened: false
       };
       state.chests.unshift(chest);
@@ -845,6 +1459,289 @@
       renderChests();
       updateHud();
       map.panTo([chest.lat, chest.lon]);
+    }
+
+    function updateMissionProgress(rarityId, won, isEnemy) {
+      for (const m of state.missions) {
+        if (m.claimed) continue;
+        if (m.id === "m_open_3") {
+          m.progress = Math.min(m.target, state.openedCount);
+        } else if (m.id === "m_enemy_2" && isEnemy && won) {
+          m.progress = Math.min(m.target, state.enemiesWonCount);
+        } else if (m.id === "m_gold_1" && (rarityId === "gold" || rarityId === "cursed") && won) {
+          m.progress = Math.min(m.target, m.progress + 1);
+        } else if (m.id === "m_streak_3") {
+          m.progress = Math.min(m.target, state.streakCount);
+        }
+      }
+    }
+
+    function claimMission(missionId) {
+      const m = state.missions.find(x => x.id === missionId);
+      if (!m || m.claimed || m.progress < m.target) return;
+      m.claimed = true;
+      state.berries += m.rewardBerries;
+      playFeedback("open");
+      saveProgress();
+      updateHud();
+      renderMissionsSheet();
+      showToast(`¡Recompensa cobrada: +${m.rewardBerries} Berries!`);
+    }
+
+    function clearActiveMinigame() {
+      if (activeMinigameTimer) {
+        clearInterval(activeMinigameTimer);
+        clearTimeout(activeMinigameTimer);
+        activeMinigameTimer = null;
+      }
+      if (typeof activeMinigameCleanup === "function") {
+        activeMinigameCleanup();
+        activeMinigameCleanup = null;
+      }
+    }
+
+    function finalizeEncounter(chest, won) {
+      clearActiveMinigame();
+      closeSheet();
+
+      if (chest.opened) return;
+      chest.opened = true;
+      state.openedCount += 1;
+      const nearPoi = findNearbyLandmark(chest.lat, chest.lon);
+      const rawRecord = [
+        {
+          title: chest.title,
+          rarity: chest.rarity.name,
+          lat: chest.lat,
+          lon: chest.lon,
+          at: Date.now(),
+          pinned: false,
+          highlight: Boolean(nearPoi),
+          highlightName: nearPoi ? nearPoi.name : null
+        },
+        ...(state.openedRecord || [])
+      ];
+      state.openedRecord = pruneMemoriesSmart(rawRecord);
+
+      if (state.magnetCharges > 0) {
+        state.magnetCharges -= 1;
+        openRadiusCircle.setRadius(getActiveOpenRadius());
+      }
+
+      const isEnemy = chest.rarity.kind === "enemy";
+      let sakeMult = 1;
+      if (won && state.doubleLootCharges > 0) {
+        state.doubleLootCharges -= 1;
+        sakeMult = 2;
+      }
+
+      const rarityMult = chest.rarity.mult || 1;
+      const upgradeMult = (1 + state.lootBonusPct / 100) * sakeMult;
+      let rewardText = "";
+
+      if (won) {
+        state.streakCount += 1;
+        if (isEnemy) state.enemiesWonCount += 1;
+        const streakBonus = 1 + Math.min(state.streakCount, 5) * 0.05;
+        const relicChance = isEnemy ? 0.34 : (chest.rarity.id === "wood" ? 0.16 : 0.32);
+
+        const terrMsg = claimTerritoryForChest(chest);
+        if (Math.random() < relicChance) {
+          const found = RELIC_POOL[Math.floor(Math.random() * RELIC_POOL.length)];
+          const bonusBerries = Math.round(115 * rarityMult * upgradeMult);
+          state.berries += bonusBerries;
+          state.relics.unshift(found);
+          rewardText = `¡Victoria! "${found}" +${bonusBerries} Berries · ${terrMsg}`;
+        } else {
+          const berriesWon = Math.round((135 + Math.random() * 265) * rarityMult * upgradeMult * streakBonus);
+          state.berries += berriesWon;
+          rewardText = `¡Victoria! +${berriesWon} Berries · ${terrMsg}`;
+        }
+        playFeedback("open");
+      } else {
+        if ((state.inventory.shield || 0) > 0) {
+          state.inventory.shield -= 1;
+          state.streakCount += 1;
+          const safeBerries = Math.round(120 * (1 + state.lootBonusPct / 100));
+          state.berries += safeBerries;
+          rewardText = `¡Escudo salvador! Evitaste la derrota y ganaste +${safeBerries} Berries.`;
+          playFeedback("open");
+          won = true;
+          if (isEnemy) state.enemiesWonCount += 1;
+        } else {
+          state.streakCount = 0;
+          const lost = Math.min(state.berries, chest.penalty || 75);
+          state.berries -= lost;
+          rewardText = lost > 0
+            ? `¡Derrota ante ${chest.title}! Perdiste ${lost} Berries.`
+            : `¡Derrota ante ${chest.title}! Se cortó tu racha.`;
+          playFeedback("trap");
+        }
+      }
+
+      updateMissionProgress(chest.rarity.id, won, isEnemy);
+      saveProgress();
+      renderMemories();
+      renderChests();
+      updateHud();
+      showToast(rewardText);
+    }
+
+    function startRandomMinigame(chest) {
+      clearActiveMinigame();
+      const games = ["pulse", "duel", "blitz"];
+      const picked = games[Math.floor(Math.random() * games.length)];
+      const isEnemy = chest.rarity.kind === "enemy";
+      const headerNote = isEnemy
+        ? `Enfrentamiento contra <strong>${chest.title}</strong> (${chest.rarity.emoji})`
+        : `Abriendo <strong>${chest.title}</strong> · ${chest.rarity.name}`;
+
+      if (picked === "pulse") {
+        let pos = 0;
+        let dir = 1;
+        let resolved = false;
+
+        openSheet(`
+          <div class="sheet-head">
+            <h3 style="margin:0;">⚡ Golpe de Haki</h3>
+            <button class="close-btn" onclick="cancelMinigame()">✕</button>
+          </div>
+          <div class="card-sub">${headerNote}</div>
+          <div class="mg-box">
+            <div style="font-size:13px;font-weight:700;">Pulsa cuando la barra esté en la franja dorada</div>
+            <div class="pulse-track">
+              <div class="pulse-zone"></div>
+              <div class="pulse-needle" id="pulseNeedle"></div>
+            </div>
+            <button class="btn-gold" id="hitPulseBtn" style="width:100%;padding:12px;">¡GOLPEAR AHORA!</button>
+          </div>
+        `);
+
+        const needle = document.getElementById("pulseNeedle");
+        activeMinigameTimer = setInterval(() => {
+          if (resolved) return;
+          pos += dir * 2.8;
+          if (pos >= 92) { pos = 92; dir = -1; }
+          if (pos <= 0) { pos = 0; dir = 1; }
+          if (needle) needle.style.left = `${pos}%`;
+        }, 20);
+
+        document.getElementById("hitPulseBtn").onclick = () => {
+          if (resolved) return;
+          resolved = true;
+          const center = pos + 4;
+          const won = center >= 37 && center <= 63;
+          finalizeEncounter(chest, won);
+        };
+      } else if (picked === "duel") {
+        let resolved = false;
+        const enemyMoves = ["attack", "guard", "counter"];
+        const enemyPick = enemyMoves[Math.floor(Math.random() * enemyMoves.length)];
+        const moveLabel = { attack: "Ataque", guard: "Guardia", counter: "Contraataque" };
+
+        openSheet(`
+          <div class="sheet-head">
+            <h3 style="margin:0;">⚔️ Duelo Pirata</h3>
+            <button class="close-btn" onclick="cancelMinigame()">✕</button>
+          </div>
+          <div class="card-sub">${headerNote}</div>
+          <div class="mg-box">
+            <div style="font-size:13px;font-weight:700;">Elige tu movimiento para superar al rival</div>
+            <div class="card-sub">Ataque vence a Guardia · Guardia a Contraataque · Contraataque a Ataque</div>
+            <div class="duel-grid">
+              <button class="duel-btn" data-move="attack"><span>🗡️</span><span>Ataque</span></button>
+              <button class="duel-btn" data-move="guard"><span>🛡️</span><span>Guardia</span></button>
+              <button class="duel-btn" data-move="counter"><span>⚡</span><span>Contra</span></button>
+            </div>
+          </div>
+        `);
+
+        document.querySelectorAll(".duel-btn").forEach(b => {
+          b.onclick = () => {
+            if (resolved) return;
+            resolved = true;
+            const myMove = b.dataset.move;
+            const beats =
+              (myMove === "attack" && enemyPick === "guard") ||
+              (myMove === "guard" && enemyPick === "counter") ||
+              (myMove === "counter" && enemyPick === "attack");
+            const tie = myMove === enemyPick;
+            const won = beats || (tie && Math.random() < 0.55);
+            showToast(`Rival usó ${moveLabel[enemyPick]} · ${won ? "¡Ganaste!" : "Te superó"}`);
+            finalizeEncounter(chest, won);
+          };
+        });
+      } else {
+        let resolved = false;
+        let timeLeft = 5;
+        let goodLeft = 0;
+        const tiles = [];
+        for (let i = 0; i < 9; i++) {
+          const isGood = Math.random() < 0.52;
+          if (isGood) goodLeft += 1;
+          tiles.push({ idx: i, isGood });
+        }
+        if (goodLeft === 0) {
+          tiles[0].isGood = true;
+          goodLeft = 1;
+        }
+
+        openSheet(`
+          <div class="sheet-head">
+            <h3 style="margin:0;">🏴‍☠️ Saqueo Relámpago</h3>
+            <button class="close-btn" onclick="cancelMinigame()">✕</button>
+          </div>
+          <div class="card-sub">${headerNote}</div>
+          <div class="mg-box">
+            <div style="font-size:13px;font-weight:700;">
+              Toca los tesoros (💎) y evita las bombas (💣) · <span id="blitzTimer">${timeLeft}s</span>
+            </div>
+            <div class="loot-grid">
+              ${tiles.map(t =>
+                `<button class="loot-tile" data-idx="${t.idx}" data-good="${t.isGood ? "1" : "0"}">${t.isGood ? "💎" : "💣"}</button>`
+              ).join("")}
+            </div>
+          </div>
+        `);
+
+        const timerEl = document.getElementById("blitzTimer");
+        const intervalId = setInterval(() => {
+          if (resolved) return;
+          timeLeft -= 1;
+          if (timerEl) timerEl.textContent = `${Math.max(0, timeLeft)}s`;
+          if (timeLeft <= 0) {
+            clearInterval(intervalId);
+            resolved = true;
+            finalizeEncounter(chest, false);
+          }
+        }, 1000);
+
+        activeMinigameCleanup = () => clearInterval(intervalId);
+
+        document.querySelectorAll(".loot-tile").forEach(tile => {
+          tile.onclick = () => {
+            if (resolved || tile.classList.contains("picked")) return;
+            tile.classList.add("picked");
+            const isGood = tile.dataset.good === "1";
+            if (!isGood) {
+              resolved = true;
+              finalizeEncounter(chest, false);
+              return;
+            }
+            goodLeft -= 1;
+            if (goodLeft <= 0) {
+              resolved = true;
+              finalizeEncounter(chest, true);
+            }
+          };
+        });
+      }
+    }
+
+    function cancelMinigame() {
+      clearActiveMinigame();
+      closeSheet();
+      showToast("Encuentro aplazado (sigue en el mapa)");
     }
 
     function openChest(chestId) {
@@ -856,53 +1753,7 @@
         showToast(`Acércate más (${Math.round(dist)} m / máx. ${openRadius} m)`);
         return;
       }
-
-      chest.opened = true;
-      state.openedCount += 1;
-
-      if (state.magnetCharges > 0) {
-        state.magnetCharges -= 1;
-        openRadiusCircle.setRadius(getActiveOpenRadius());
-      }
-
-      const rarityMult = chest.rarity.id === "gold" ? 5 : chest.rarity.id === "silver" ? 2.5 : 1;
-      const upgradeMult = 1 + state.lootBonusPct / 100;
-      const roll = Math.random();
-      let rewardText = "";
-
-      if (roll < 0.65) {
-        const berriesWon = Math.round((120 + Math.random() * 280) * rarityMult * upgradeMult);
-        state.berries += berriesWon;
-        rewardText = `¡+${berriesWon} Berries!`;
-      } else if (roll < 0.88) {
-        const pool = [
-          "Fruta Gomu Gomu (Réplica)",
-          "Poneglyph Fragmentado",
-          "Log Pose Eterno",
-          "Sable de Wano"
-        ];
-        const found = pool[Math.floor(Math.random() * pool.length)];
-        const bonusBerries = Math.round(90 * rarityMult * upgradeMult);
-        state.berries += bonusBerries;
-        state.relics.unshift(found);
-        rewardText = `¡"${found}" y +${bonusBerries} Berries!`;
-      } else {
-        if ((state.inventory.shield || 0) > 0) {
-          state.inventory.shield -= 1;
-          rewardText = "¡Trampa de Buggy bloqueada por tu Escudo!";
-        } else {
-          const lost = Math.min(state.berries, Math.round(70 * rarityMult));
-          state.berries -= lost;
-          rewardText = lost > 0
-            ? `¡Trampa de Buggy! Perdiste ${lost} Berries.`
-            : "¡Cofre vacío! Buggy pasó antes.";
-        }
-      }
-
-      saveProgress();
-      renderChests();
-      updateHud();
-      showToast(rewardText);
+      startRandomMinigame(chest);
     }
 
     function useInventoryItem(itemId) {
@@ -917,11 +1768,18 @@
         saveProgress();
         updateHud();
         closeSheet();
-        showToast("¡Imán activo! +35 m de alcance (3 cofres)");
+        showToast("¡Imán activo! +35 m de alcance (3 encuentros)");
+      } else if (itemId === "rum") {
+        state.inventory.rum -= 1;
+        state.doubleLootCharges += 2;
+        saveProgress();
+        updateHud();
+        closeSheet();
+        showToast("¡Sake de Binks activo! x2 Berries en 2 victorias");
       } else if (itemId === "compass") {
         const openChests = state.chests.filter(c => !c.opened);
-        if (!openChests.length) return showToast("No hay cofres abiertos en el mapa");
-        const rank = { gold: 3, silver: 2, wood: 1 };
+        if (!openChests.length) return showToast("No hay objetivos abiertos en el mapa");
+        const rank = { cursed: 5, gold: 4, enemy: 3, silver: 2, wood: 1 };
         const best = openChests.reduce((a, b) => {
           const ra = rank[a.rarity.id] || 1;
           const rb = rank[b.rarity.id] || 1;
@@ -979,7 +1837,10 @@
       chestLayerGroup.clearLayers();
       for (const chest of state.chests) {
         if (chest.opened) continue;
-        const glowClass = chest.rarity.id === "gold" ? " gold-glow" : "";
+        const glowClass =
+          chest.rarity.kind === "enemy" ? " enemy-glow" :
+          chest.rarity.id === "gold" ? " gold-glow" :
+          chest.rarity.id === "cursed" ? " cursed-glow" : "";
         const icon = L.divIcon({
           className: "",
           html: `<div class="chest-marker${glowClass}">${chest.rarity.emoji}</div>`,
@@ -998,10 +1859,14 @@
     function renderBuffs() {
       const strip = document.getElementById("buffStrip");
       const tags = [];
-      if (state.magnetCharges > 0) tags.push(`🧲 Imán: ${state.magnetCharges} cofres (+35m)`);
-      if (state.lootBonusPct > 0) tags.push(`⚓ +${state.lootBonusPct}% Berries`);
-      if ((state.inventory.shield || 0) > 0) tags.push(`🛡️ Escudos: ${state.inventory.shield}`);
-      strip.innerHTML = tags.map(t => `<span class="buff-tag">${t}</span>`).join("");
+      if (state.streakCount > 0) tags.push(`🔥 Racha: ${state.streakCount}`);
+      if (state.doubleLootCharges > 0) tags.push(`🍶 Sake x2: ${state.doubleLootCharges}`);
+      if (state.magnetCharges > 0) tags.push(`🧲 Imán: ${state.magnetCharges} (+35m)`);
+      if (state.lootBonusPct > 0) tags.push(`⚓ +${state.lootBonusPct}%`);
+      if ((state.inventory.shield || 0) > 0) tags.push(`🛡️ x${state.inventory.shield}`);
+      strip.innerHTML = tags.map((t, idx) =>
+        `<span class="buff-tag${idx === 0 && state.streakCount > 0 ? " gold-tag" : ""}">${t}</span>`
+      ).join("");
     }
 
     function updateAccuracyBadge() {
@@ -1016,10 +1881,16 @@
       badge.className = acc <= state.maxPoorAccuracyMeters ? "acc-ok" : "acc-bad";
     }
 
+    function updateQuestAlertDot() {
+      const hasClaimable = state.missions.some(m => !m.claimed && m.progress >= m.target);
+      document.getElementById("questDot").classList.toggle("show", hasClaimable);
+    }
+
     function updateHud() {
       document.getElementById("berriesCount").textContent = state.berries.toLocaleString("es-ES");
       document.getElementById("gpsStatus").textContent = state.hasRealGps ? "GPS" : "Prueba";
       updateAccuracyBadge();
+      updateQuestAlertDot();
       openRadiusCircle.setRadius(getActiveOpenRadius());
       renderBuffs();
 
@@ -1035,15 +1906,24 @@
       }
 
       const banner = document.getElementById("encounterBanner");
+      const encounterCard = document.getElementById("encounterCard");
       const openRadius = getActiveOpenRadius();
 
       if (!target) {
-        document.getElementById("targetName").textContent = "Sin cofres activos";
+        document.getElementById("targetName").textContent = "Sin objetivos activos";
         document.getElementById("targetDist").textContent = "Pulsa 🎲 para generar más";
         document.getElementById("compassArrow").style.transform = "rotate(0deg)";
+        targetRouteLine.setLatLngs([]);
         banner.classList.remove("show");
         return;
       }
+
+      targetRouteLine.setLatLngs([[state.lat, state.lon], [target.lat, target.lon]]);
+      targetRouteLine.setStyle({
+        color:
+          target.rarity.kind === "enemy" ? "#f87171" :
+          target.rarity.id === "cursed" ? "#c084fc" : "#fbbf24"
+      });
 
       const dist = distanceMeters(state.lat, state.lon, target.lat, target.lon);
       const brg = bearingDegrees(state.lat, state.lon, target.lat, target.lon);
@@ -1061,11 +1941,28 @@
       document.getElementById("compassArrow").style.transform = `rotate(${arrowDeg}deg)`;
 
       if (dist <= openRadius) {
+        const isEnemy = target.rarity.kind === "enemy";
+        const isCursed = target.rarity.id === "cursed";
+        encounterCard.classList.remove("enemy", "cursed");
+        if (isEnemy) encounterCard.classList.add("enemy");
+        else if (isCursed) encounterCard.classList.add("cursed");
+
+        document.getElementById("encounterTag").textContent = isEnemy
+          ? "¡COMBATE A LA VISTA!"
+          : (isCursed ? "¡PELIGRO Y BOTÍN!" : "¡AL ALCANCE!");
         document.getElementById("nearbyChestLabel").textContent = `${target.title} (${Math.round(dist)} m)`;
+        document.getElementById("openNearbyBtn").textContent = isEnemy ? "Retar" : "Abrir";
         document.getElementById("openNearbyBtn").onclick = () => openChest(target.id);
         banner.classList.add("show");
+        if (state.lastNearbyAlertId !== target.id) {
+          state.lastNearbyAlertId = target.id;
+          playFeedback("ping");
+        }
       } else {
         banner.classList.remove("show");
+        if (state.lastNearbyAlertId === target.id) {
+          state.lastNearbyAlertId = null;
+        }
       }
     }
 
@@ -1159,9 +2056,10 @@
           const firstFix = !state.hasRealGps;
           const acc = typeof pos.coords.accuracy === "number" ? pos.coords.accuracy : null;
           setPosition(pos.coords.latitude, pos.coords.longitude, true, acc);
+          ensureLandmarksCached(state.lat, state.lon);
           if (firstFix) {
             map.setView([state.lat, state.lon], 16);
-            generateChests(7);
+            generateChests(8, false);
           }
         },
         err => {
@@ -1184,8 +2082,39 @@
     }
 
     modalBackdrop.addEventListener("click", e => {
-      if (e.target === modalBackdrop) closeSheet();
+      if (e.target === modalBackdrop) cancelMinigame();
     });
+
+    function renderMissionsSheet() {
+      const rows = state.missions.map(m => {
+        const pct = Math.min(100, Math.round((m.progress / m.target) * 100));
+        const ready = !m.claimed && m.progress >= m.target;
+        const btnHtml = m.claimed
+          ? `<span class="badge badge-silver">Completada</span>`
+          : `<button class="btn-gold" ${!ready ? "disabled" : ""} onclick="claimMission('${m.id}')">+${m.rewardBerries} 💰</button>`;
+        return `
+          <div class="card-row">
+            <div style="flex:1;">
+              <div class="card-title">📜 ${m.title} (${m.progress}/${m.target})</div>
+              <div class="card-sub">${m.desc}</div>
+              <div class="progress-bar"><div class="progress-fill" style="width:${pct}%;"></div></div>
+            </div>
+            ${btnHtml}
+          </div>
+        `;
+      }).join("");
+
+      openSheet(`
+        <div class="sheet-head">
+          <h3 style="margin: 0;">Misiones Pirata</h3>
+          <button class="close-btn" onclick="closeSheet()">✕</button>
+        </div>
+        <div class="card-sub" style="margin-top:0;margin-bottom:12px;">
+          Victorias en combate: <strong>${state.enemiesWonCount}</strong> · Racha actual: <strong>${state.streakCount}</strong>
+        </div>
+        ${rows}
+      `);
+    }
 
     function renderInventorySheet() {
       const consumableHtml = Object.values(ITEM_CATALOG).map(it => {
@@ -1214,12 +2143,58 @@
           <button class="close-btn" onclick="closeSheet()">✕</button>
         </div>
         <div class="card-sub" style="margin-top:0;">
-          Cofres abiertos: <strong>${state.openedCount}</strong> · Mejora de botín: <strong>+${state.lootBonusPct}%</strong>
+          Encuentros resueltos: <strong>${state.openedCount}</strong> · Mejora botín: <strong>+${state.lootBonusPct}%</strong>
         </div>
         <div class="section-label">Objetos y consumibles</div>
         ${consumableHtml}
+        <div class="section-label">Territorios conquistados (${(state.territories || []).length})</div>
+        <div class="control-row" style="margin-top:0;margin-bottom:10px;">
+          <button class="btn-gold" onclick="collectTerritoryIncome()">Cobrar tributo de zonas</button>
+        </div>
+        ${(state.territories || []).length
+          ? state.territories.map(t =>
+              `<div class="card-row"><div><div class="card-title">🏴‍☠️ ${t.name} (Nv.${t.level || 1})</div><div class="card-sub">Aporta +${t.income || 25} Berries al cobrar tributo</div></div></div>`
+            ).join("")
+          : `<p class="card-sub">Gana un encuentro para conquistar tu primer territorio.</p>`
+        }
         <div class="section-label">Reliquias y Frutas del Diablo</div>
         ${relicsHtml}
+        <div class="section-label">Recuerdos de cofres y encuentros (${(state.openedRecord || []).length} / tope base ${MAX_MEMORY_BASE})</div>
+        <div class="control-row" style="margin-top:0;margin-bottom:8px;">
+          <button class="btn-secondary" onclick="toggleMemoryPins()">${showMemoryPins ? "Ocultar 📍" : "Mostrar 📍"}</button>
+          <button class="btn-secondary" onclick="refreshAreaLandmarks()">🏛️ Cachear monumentos</button>
+        </div>
+        <div class="control-row" style="margin-top:0;margin-bottom:10px;">
+          <button class="icon-action-btn ${memoryFilterMode === "all" ? "is-active" : ""}" onclick="setMemoryFilter('all')">Todos</button>
+          <button class="icon-action-btn ${memoryFilterMode === "pinned" ? "is-active" : ""}" onclick="setMemoryFilter('pinned')">📌 Fijados</button>
+          <button class="icon-action-btn ${memoryFilterMode === "landmark" ? "is-active" : ""}" onclick="setMemoryFilter('landmark')">🏛️ Destacados</button>
+        </div>
+        ${getFilteredMemories().length
+          ? getFilteredMemories().slice(0, 20).map((o) => {
+              const realIdx = (state.openedRecord || []).indexOf(o);
+              const hasCoords = typeof o.lat === "number" && typeof o.lon === "number";
+              const dateTxt = o.at
+                ? new Date(o.at).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+                : "";
+              const badgeTxt = [
+                o.pinned ? "📌 Fijado" : "",
+                o.highlight ? `🏛️ ${o.highlightName || "Destacado"}` : ""
+              ].filter(Boolean).join(" · ");
+              return `
+                <div class="card-row">
+                  <div>
+                    <div class="card-title">✅ ${o.title}</div>
+                    <div class="card-sub">${o.rarity}${dateTxt ? ` · ${dateTxt}` : ""}${badgeTxt ? `<br/><strong style="color:#fde68a;">${badgeTxt}</strong>` : ""}<br/>📍 ${formatMemoryCoords(o.lat, o.lon)}</div>
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <button class="icon-action-btn ${o.pinned ? "is-active" : ""}" title="Fijar recuerdo" onclick="togglePinMemory(${realIdx})">📌</button>
+                    ${hasCoords ? `<button class="btn-secondary" onclick="focusMemoryLocation(${realIdx})">Ver en mapa</button>` : ""}
+                  </div>
+                </div>
+              `;
+            }).join("")
+          : `<p class="card-sub">No hay recuerdos en este filtro.</p>`
+        }
       `);
     }
 
@@ -1251,6 +2226,130 @@
       `);
     }
 
+    function renderConfigSheet() {
+      const jsonText = JSON.stringify(exportSaveData());
+      openSheet(`
+        <div class="sheet-head">
+          <h3 style="margin: 0;">Ajustes, GPS y Respaldo</h3>
+          <button class="close-btn" onclick="closeSheet()">✕</button>
+        </div>
+        <label class="toggle-line">
+          <span>Reaparición automática (cada 5 min)</span>
+          <input type="checkbox" id="optAutoRespawn" ${state.autoRespawn ? "checked" : ""} />
+        </label>
+        <label class="toggle-line">
+          <span>Sonido y vibración al acercarse</span>
+          <input type="checkbox" id="optSound" ${state.soundFeedback ? "checked" : ""} />
+        </label>
+        <label class="toggle-line">
+          <span>Filtrar lecturas malas (>75m)</span>
+          <input type="checkbox" id="optFilterPoor" ${state.filterPoorGps ? "checked" : ""} />
+        </label>
+        <label class="toggle-line">
+          <span>Suavizar temblor del marcador</span>
+          <input type="checkbox" id="optSmooth" ${state.smoothMarker ? "checked" : ""} />
+        </label>
+        <label class="toggle-line">
+          <span>Seguir cámara al moverte</span>
+          <input type="checkbox" id="optFollow" ${state.followCamera ? "checked" : ""} />
+        </label>
+        <label class="toggle-line">
+          <span>Anclar objetivos a calles/caminos OSM</span>
+          <input type="checkbox" id="optOsm" ${state.snapToOsm ? "checked" : ""} />
+        </label>
+        <div class="control-row">
+          <button class="btn-secondary" id="enableCompassBtn">🧭 Activar brújula</button>
+          <button class="btn-secondary" id="simWalkBtn">Simular paso</button>
+          <button class="btn-secondary" id="resetSaveBtn">Borrar partida</button>
+        </div>
+
+        <div class="section-label">Copia de seguridad (JSON)</div>
+        <div class="card-sub">Copia este texto para guardar tu partida o pégalo para restaurarla en otro móvil.</div>
+        <textarea class="json-box" id="saveJsonBox">${jsonText}</textarea>
+        <div class="control-row">
+          <button class="btn-secondary" id="copySaveBtn">Copiar JSON</button>
+          <button class="btn-gold" id="importSaveBtn">Importar JSON</button>
+        </div>
+      `);
+
+      document.getElementById("optAutoRespawn").onchange = e => {
+        state.autoRespawn = e.target.checked;
+        saveProgress();
+      };
+      document.getElementById("optSound").onchange = e => {
+        state.soundFeedback = e.target.checked;
+        saveProgress();
+      };
+      document.getElementById("optFilterPoor").onchange = e => {
+        state.filterPoorGps = e.target.checked;
+        saveProgress();
+      };
+      document.getElementById("optSmooth").onchange = e => {
+        state.smoothMarker = e.target.checked;
+        saveProgress();
+      };
+      document.getElementById("optFollow").onchange = e => {
+        state.followCamera = e.target.checked;
+        saveProgress();
+      };
+      document.getElementById("optOsm").onchange = e => {
+        state.snapToOsm = e.target.checked;
+        saveProgress();
+      };
+      document.getElementById("enableCompassBtn").onclick = () => {
+        enableDeviceCompass();
+      };
+      document.getElementById("simWalkBtn").onclick = () => {
+        const target = state.chests.find(c => c.id === state.selectedChestId && !c.opened);
+        if (!target) return showToast("No hay objetivo seleccionado");
+        const nextLat = state.lat + (target.lat - state.lat) * 0.45;
+        const nextLon = state.lon + (target.lon - state.lon) * 0.45;
+        setPosition(nextLat, nextLon, false, null);
+        map.panTo([nextLat, nextLon]);
+        showToast("Avanzando en modo prueba...");
+      };
+      document.getElementById("copySaveBtn").onclick = async () => {
+        const box = document.getElementById("saveJsonBox");
+        box.select();
+        try {
+          await navigator.clipboard.writeText(box.value);
+          showToast("Partida copiada al portapapeles");
+        } catch (_) {
+          showToast("Selecciona y copia el texto manualmente");
+        }
+      };
+      document.getElementById("importSaveBtn").onclick = () => {
+        try {
+          const parsed = JSON.parse(document.getElementById("saveJsonBox").value);
+          if (!applyLoadedSave(parsed)) throw new Error();
+          saveProgress();
+          updateHud();
+          showToast("¡Partida importada correctamente!");
+        } catch (_) {
+          showToast("El JSON no es válido");
+        }
+      };
+      document.getElementById("resetSaveBtn").onclick = () => {
+        localStorage.removeItem(STORAGE_KEY);
+        state.berries = 300;
+        state.openedCount = 0;
+        state.enemiesWonCount = 0;
+        state.streakCount = 0;
+        state.lootBonusPct = 0;
+        state.magnetCharges = 0;
+        state.doubleLootCharges = 0;
+        state.inventory = { shield: 1, magnet: 1, compass: 1, rum: 1 };
+        state.relics = [];
+        state.territories = [];
+        state.openedRecord = [];
+        state.missions = defaultMissions();
+        renderTerritories();
+        updateHud();
+        renderConfigSheet();
+        showToast("Partida reiniciada");
+      };
+    }
+
     document.querySelectorAll(".dock-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         document.querySelectorAll(".dock-btn").forEach(b => b.classList.remove("active"));
@@ -1261,7 +2360,8 @@
           closeSheet();
           map.setView([state.lat, state.lon], 16);
         } else if (tab === "chests") {
-          const rows = state.chests.map(c => {
+          const openChests = state.chests.filter(c => !c.opened);
+          const rows = openChests.map(c => {
             const d = Math.round(distanceMeters(state.lat, state.lon, c.lat, c.lon));
             return `
               <div class="card-row">
@@ -1277,86 +2377,19 @@
           }).join("");
           openSheet(`
             <div class="sheet-head">
-              <h3 style="margin: 0;">Cofres en la zona</h3>
+              <h3 style="margin: 0;">Objetivos en la zona (${openChests.length})</h3>
               <button class="close-btn" onclick="closeSheet()">✕</button>
             </div>
-            ${rows || "<p class='card-sub'>No hay cofres generados.</p>"}
+            ${rows || "<p class='card-sub'>No hay objetivos activos. Pulsa 🎲 para generar más.</p>"}
           `);
+        } else if (tab === "quests") {
+          renderMissionsSheet();
         } else if (tab === "bag") {
           renderInventorySheet();
         } else if (tab === "shop") {
           renderShopSheet();
         } else if (tab === "config") {
-          openSheet(`
-            <div class="sheet-head">
-              <h3 style="margin: 0;">Ajustes de Travesía y GPS</h3>
-              <button class="close-btn" onclick="closeSheet()">✕</button>
-            </div>
-            <p class="card-sub" style="margin-top:0;">
-              Abre esta web desde <strong>https://</strong> o <strong>localhost</strong> para el GPS del móvil.
-            </p>
-            <label class="toggle-line">
-              <span>Filtrar lecturas malas (>75m)</span>
-              <input type="checkbox" id="optFilterPoor" ${state.filterPoorGps ? "checked" : ""} />
-            </label>
-            <label class="toggle-line">
-              <span>Suavizar temblor del marcador</span>
-              <input type="checkbox" id="optSmooth" ${state.smoothMarker ? "checked" : ""} />
-            </label>
-            <label class="toggle-line">
-              <span>Seguir cámara al moverte</span>
-              <input type="checkbox" id="optFollow" ${state.followCamera ? "checked" : ""} />
-            </label>
-            <label class="toggle-line">
-              <span>Anclar cofres a calles/caminos OSM</span>
-              <input type="checkbox" id="optOsm" ${state.snapToOsm ? "checked" : ""} />
-            </label>
-            <div class="control-row">
-              <button class="btn-secondary" id="enableCompassBtn">🧭 Activar brújula física</button>
-              <button class="btn-secondary" id="simWalkBtn">Simular paso</button>
-              <button class="btn-secondary" id="resetSaveBtn">Borrar partida</button>
-            </div>
-          `);
-
-          document.getElementById("optFilterPoor").onchange = e => {
-            state.filterPoorGps = e.target.checked;
-            saveProgress();
-          };
-          document.getElementById("optSmooth").onchange = e => {
-            state.smoothMarker = e.target.checked;
-            saveProgress();
-          };
-          document.getElementById("optFollow").onchange = e => {
-            state.followCamera = e.target.checked;
-            saveProgress();
-          };
-          document.getElementById("optOsm").onchange = e => {
-            state.snapToOsm = e.target.checked;
-            saveProgress();
-          };
-          document.getElementById("enableCompassBtn").onclick = () => {
-            enableDeviceCompass();
-          };
-          document.getElementById("simWalkBtn").onclick = () => {
-            const target = state.chests.find(c => c.id === state.selectedChestId && !c.opened);
-            if (!target) return showToast("No hay objetivo seleccionado");
-            const nextLat = state.lat + (target.lat - state.lat) * 0.45;
-            const nextLon = state.lon + (target.lon - state.lon) * 0.45;
-            setPosition(nextLat, nextLon, false, null);
-            map.panTo([nextLat, nextLon]);
-            showToast("Avanzando en modo prueba...");
-          };
-          document.getElementById("resetSaveBtn").onclick = () => {
-            localStorage.removeItem(STORAGE_KEY);
-            state.berries = 300;
-            state.openedCount = 0;
-            state.lootBonusPct = 0;
-            state.magnetCharges = 0;
-            state.inventory = { shield: 1, magnet: 1, compass: 1 };
-            state.relics = [];
-            updateHud();
-            showToast("Partida reiniciada");
-          };
+          renderConfigSheet();
         }
       });
     });
@@ -1370,7 +2403,28 @@
     };
     window.useInventoryItem = useInventoryItem;
     window.buyShopEntry = buyShopEntry;
+    window.claimMission = claimMission;
+    window.cancelMinigame = cancelMinigame;
     window.closeSheet = closeSheet;
+    window.collectTerritoryIncome = collectTerritoryIncome;
+    window.focusMemoryLocation = focusMemoryLocation;
+    window.togglePinMemory = togglePinMemory;
+    window.setMemoryFilter = function(mode) {
+      memoryFilterMode = mode;
+      renderMemories();
+      renderInventorySheet();
+    };
+    window.refreshAreaLandmarks = async function() {
+      showToast("Buscando monumentos y puntos destacados...");
+      const pois = await ensureLandmarksCached(state.lat, state.lon);
+      showToast(`Caché actualizada: ${pois.length} puntos en la zona`);
+    };
+    window.toggleMemoryPins = function() {
+      showMemoryPins = !showMemoryPins;
+      renderMemories();
+      renderInventorySheet();
+      showToast(showMemoryPins ? "Recuerdos 📍 visibles en el mapa" : "Recuerdos 📍 ocultos");
+    };
 
     document.getElementById("centerBtn").addEventListener("click", () => {
       map.setView([state.lat, state.lon], 16);
@@ -1379,11 +2433,23 @@
     });
 
     document.getElementById("respawnBtn").addEventListener("click", () => {
-      generateChests(7);
+      generateChests(8, false);
     });
 
+    setInterval(() => {
+      if (!state.autoRespawn) return;
+      const openCount = state.chests.filter(c => !c.opened).length;
+      if (openCount < MAX_ACTIVE_NODES) {
+        generateChests(2, true);
+      }
+    }, AUTO_SPAWN_INTERVAL_MS);
+
     loadSave();
-    generateChests(7);
+    state.openedRecord = pruneMemoriesSmart(state.openedRecord || []);
+    renderTerritories();
+    renderMemories();
+    ensureLandmarksCached(state.lat, state.lon);
+    generateChests(8, false);
     startGpsWatch();
     enableDeviceCompass();
   </script>
