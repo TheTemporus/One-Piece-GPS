@@ -61,13 +61,22 @@
       align-items: center;
       gap: 7px;
       box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 700;
+      white-space: nowrap;
     }
 
     .pill .berries {
       color: var(--gold);
       font-weight: 800;
+    }
+
+    .acc-bad {
+      color: #fca5a5;
+    }
+
+    .acc-ok {
+      color: #6ee7b7;
     }
 
     .logpose-bar {
@@ -104,7 +113,7 @@
       font-size: 20px;
       line-height: 1;
       transform-origin: center;
-      transition: transform 0.2s ease;
+      transition: transform 0.14s linear;
       color: var(--gold);
     }
 
@@ -119,6 +128,9 @@
       letter-spacing: 0.06em;
       color: var(--gold);
       font-weight: 800;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
     }
 
     .logpose-sub {
@@ -390,6 +402,7 @@
       background: #38bdf8;
       border: 3px solid #ffffff;
       box-shadow: 0 0 0 8px rgba(56, 189, 248, 0.28);
+      transition: transform 0.25s ease-out;
     }
 
     .chest-marker {
@@ -436,6 +449,20 @@
       font-weight: 800;
       margin: 14px 0 8px;
     }
+
+    label.toggle-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      margin-bottom: 8px;
+      font-size: 13px;
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
@@ -443,8 +470,9 @@
 
   <div class="hud-top">
     <div class="pill">
-      <span>🏴‍☠️</span>
+      <span>📡</span>
       <span id="gpsStatus">GPS...</span>
+      <span id="accBadge" class="acc-ok">±--m</span>
     </div>
     <div class="pill">
       <span>💰</span>
@@ -458,7 +486,10 @@
       <div class="compass-arrow" id="compassArrow">➤</div>
     </div>
     <div class="logpose-info">
-      <div class="logpose-title">Log Pose</div>
+      <div class="logpose-title">
+        <span>Log Pose</span>
+        <span id="headingModeLabel" style="color:var(--muted);font-weight:600;">Rumbo mapa</span>
+      </div>
       <div class="logpose-sub" id="targetName">Buscando señal...</div>
       <div class="logpose-dist" id="targetDist">Calculando distancia</div>
     </div>
@@ -513,7 +544,7 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    const STORAGE_KEY = "grand_line_go_save_v2";
+    const STORAGE_KEY = "grand_line_go_save_v3";
     const BASE_RADIUS_METERS = 35;
 
     const ITEM_CATALOG = {
@@ -589,7 +620,11 @@
     const state = {
       lat: 39.0465,
       lon: -1.5889,
+      accuracy: null,
+      bestAccuracy: null,
       hasRealGps: false,
+      deviceHeading: null,
+      compassActive: false,
       berries: 300,
       openedCount: 0,
       lootBonusPct: 0,
@@ -603,6 +638,11 @@
       chests: [],
       selectedChestId: null,
       snapToOsm: true,
+      filterPoorGps: true,
+      smoothMarker: true,
+      followCamera: false,
+      maxPoorAccuracyMeters: 75,
+      minMoveJitterMeters: 2.5,
       radiusMeters: 650
     };
 
@@ -624,6 +664,9 @@
         }
         if (Array.isArray(p.relics)) state.relics = p.relics;
         if (typeof p.snapToOsm === "boolean") state.snapToOsm = p.snapToOsm;
+        if (typeof p.filterPoorGps === "boolean") state.filterPoorGps = p.filterPoorGps;
+        if (typeof p.smoothMarker === "boolean") state.smoothMarker = p.smoothMarker;
+        if (typeof p.followCamera === "boolean") state.followCamera = p.followCamera;
         if (typeof p.radiusMeters === "number") state.radiusMeters = p.radiusMeters;
       } catch (_) {}
     }
@@ -637,6 +680,9 @@
         inventory: state.inventory,
         relics: state.relics,
         snapToOsm: state.snapToOsm,
+        filterPoorGps: state.filterPoorGps,
+        smoothMarker: state.smoothMarker,
+        followCamera: state.followCamera,
         radiusMeters: state.radiusMeters
       }));
     }
@@ -662,12 +708,22 @@
       iconAnchor: [12, 12]
     });
     const playerMarker = L.marker([state.lat, state.lon], { icon: playerIcon }).addTo(map);
-    const radiusCircle = L.circle([state.lat, state.lon], {
+
+    const openRadiusCircle = L.circle([state.lat, state.lon], {
       radius: getActiveOpenRadius(),
       color: "#38bdf8",
       fillColor: "#38bdf8",
       fillOpacity: 0.1,
       weight: 1.5
+    }).addTo(map);
+
+    const accuracyCircle = L.circle([state.lat, state.lon], {
+      radius: 0,
+      color: "#fbbf24",
+      fillColor: "#fbbf24",
+      fillOpacity: 0.05,
+      weight: 1,
+      dashArray: "4 4"
     }).addTo(map);
 
     const chestLayerGroup = L.layerGroup().addTo(map);
@@ -806,7 +862,7 @@
 
       if (state.magnetCharges > 0) {
         state.magnetCharges -= 1;
-        radiusCircle.setRadius(getActiveOpenRadius());
+        openRadiusCircle.setRadius(getActiveOpenRadius());
       }
 
       const rarityMult = chest.rarity.id === "gold" ? 5 : chest.rarity.id === "silver" ? 2.5 : 1;
@@ -857,7 +913,7 @@
       if (itemId === "magnet") {
         state.inventory.magnet -= 1;
         state.magnetCharges += 3;
-        radiusCircle.setRadius(getActiveOpenRadius());
+        openRadiusCircle.setRadius(getActiveOpenRadius());
         saveProgress();
         updateHud();
         closeSheet();
@@ -948,10 +1004,23 @@
       strip.innerHTML = tags.map(t => `<span class="buff-tag">${t}</span>`).join("");
     }
 
+    function updateAccuracyBadge() {
+      const badge = document.getElementById("accBadge");
+      if (!state.hasRealGps || typeof state.accuracy !== "number") {
+        badge.textContent = "SIM";
+        badge.className = "acc-ok";
+        return;
+      }
+      const acc = Math.round(state.accuracy);
+      badge.textContent = `±${acc}m`;
+      badge.className = acc <= state.maxPoorAccuracyMeters ? "acc-ok" : "acc-bad";
+    }
+
     function updateHud() {
       document.getElementById("berriesCount").textContent = state.berries.toLocaleString("es-ES");
-      document.getElementById("gpsStatus").textContent = state.hasRealGps ? "GPS activo" : "Modo prueba";
-      radiusCircle.setRadius(getActiveOpenRadius());
+      document.getElementById("gpsStatus").textContent = state.hasRealGps ? "GPS" : "Prueba";
+      updateAccuracyBadge();
+      openRadiusCircle.setRadius(getActiveOpenRadius());
       renderBuffs();
 
       const openChests = state.chests.filter(c => !c.opened);
@@ -979,9 +1048,17 @@
       const dist = distanceMeters(state.lat, state.lon, target.lat, target.lon);
       const brg = bearingDegrees(state.lat, state.lon, target.lat, target.lon);
 
+      let arrowDeg = brg - 90;
+      if (state.compassActive && typeof state.deviceHeading === "number") {
+        arrowDeg = ((brg - state.deviceHeading + 360) % 360) - 90;
+        document.getElementById("headingModeLabel").textContent = "Brújula real";
+      } else {
+        document.getElementById("headingModeLabel").textContent = "Rumbo mapa";
+      }
+
       document.getElementById("targetName").textContent = `${target.title} (${target.rarity.name})`;
       document.getElementById("targetDist").textContent = `${Math.round(dist)} m · Rumbo ${Math.round(brg)}°`;
-      document.getElementById("compassArrow").style.transform = `rotate(${brg - 90}deg)`;
+      document.getElementById("compassArrow").style.transform = `rotate(${arrowDeg}deg)`;
 
       if (dist <= openRadius) {
         document.getElementById("nearbyChestLabel").textContent = `${target.title} (${Math.round(dist)} m)`;
@@ -992,13 +1069,87 @@
       }
     }
 
-    function setPosition(lat, lon, real = false) {
+    function applyPositionToMap(lat, lon, accMeters = null) {
+      playerMarker.setLatLng([lat, lon]);
+      openRadiusCircle.setLatLng([lat, lon]);
+      if (typeof accMeters === "number" && accMeters > 0) {
+        accuracyCircle.setLatLng([lat, lon]);
+        accuracyCircle.setRadius(Math.min(accMeters, 250));
+      } else {
+        accuracyCircle.setRadius(0);
+      }
+      if (state.followCamera) {
+        map.panTo([lat, lon], { animate: state.smoothMarker, duration: 0.35 });
+      }
+    }
+
+    function setPosition(lat, lon, real = false, accMeters = null) {
+      if (real && typeof accMeters === "number") {
+        if (state.bestAccuracy === null || accMeters < state.bestAccuracy) {
+          state.bestAccuracy = accMeters;
+        }
+        if (
+          state.filterPoorGps &&
+          accMeters > state.maxPoorAccuracyMeters &&
+          state.bestAccuracy <= 40
+        ) {
+          state.accuracy = accMeters;
+          updateHud();
+          return;
+        }
+      }
+
+      const moved = distanceMeters(state.lat, state.lon, lat, lon);
+      if (real && state.smoothMarker && moved < state.minMoveJitterMeters && state.hasRealGps) {
+        state.accuracy = accMeters;
+        accuracyCircle.setLatLng([state.lat, state.lon]);
+        if (typeof accMeters === "number") accuracyCircle.setRadius(Math.min(accMeters, 250));
+        updateHud();
+        return;
+      }
+
       state.lat = lat;
       state.lon = lon;
       state.hasRealGps = real;
-      playerMarker.setLatLng([lat, lon]);
-      radiusCircle.setLatLng([lat, lon]);
+      state.accuracy = accMeters;
+      applyPositionToMap(lat, lon, accMeters);
       updateHud();
+    }
+
+    function enableDeviceCompass() {
+      if (typeof DeviceOrientationEvent !== "undefined" &&
+          typeof DeviceOrientationEvent.requestPermission === "function") {
+        DeviceOrientationEvent.requestPermission().then(res => {
+          if (res === "granted") {
+            window.addEventListener("deviceorientationabsolute", handleOrientation, true);
+            window.addEventListener("deviceorientation", handleOrientation, true);
+            state.compassActive = true;
+            updateHud();
+            showToast("Brújula del móvil activada");
+          }
+        }).catch(() => {});
+      } else if ("ondeviceorientationabsolute" in window || "ondeviceorientation" in window) {
+        window.addEventListener("deviceorientationabsolute", handleOrientation, true);
+        window.addEventListener("deviceorientation", handleOrientation, true);
+        state.compassActive = true;
+        updateHud();
+      }
+    }
+
+    function handleOrientation(e) {
+      let heading = null;
+      if (typeof e.webkitCompassHeading === "number" && !Number.isNaN(e.webkitCompassHeading)) {
+        heading = e.webkitCompassHeading;
+      } else if (e.absolute && typeof e.alpha === "number") {
+        heading = (360 - e.alpha) % 360;
+      } else if (typeof e.alpha === "number") {
+        heading = (360 - e.alpha) % 360;
+      }
+      if (typeof heading === "number" && !Number.isNaN(heading)) {
+        state.deviceHeading = heading;
+        state.compassActive = true;
+        updateHud();
+      }
     }
 
     function startGpsWatch() {
@@ -1006,7 +1157,8 @@
       navigator.geolocation.watchPosition(
         pos => {
           const firstFix = !state.hasRealGps;
-          setPosition(pos.coords.latitude, pos.coords.longitude, true);
+          const acc = typeof pos.coords.accuracy === "number" ? pos.coords.accuracy : null;
+          setPosition(pos.coords.latitude, pos.coords.longitude, true, acc);
           if (firstFix) {
             map.setView([state.lat, state.lon], 16);
             generateChests(7);
@@ -1015,7 +1167,7 @@
         err => {
           console.warn("GPS error:", err.message);
         },
-        { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+        { enableHighAccuracy: true, maximumAge: 1500, timeout: 12000 }
       );
     }
 
@@ -1137,31 +1289,60 @@
         } else if (tab === "config") {
           openSheet(`
             <div class="sheet-head">
-              <h3 style="margin: 0;">Ajustes de Travesía</h3>
+              <h3 style="margin: 0;">Ajustes de Travesía y GPS</h3>
               <button class="close-btn" onclick="closeSheet()">✕</button>
             </div>
             <p class="card-sub" style="margin-top:0;">
-              Recuerda abrir esta web desde <strong>https://</strong> o <strong>localhost</strong> para que el GPS del móvil funcione.
+              Abre esta web desde <strong>https://</strong> o <strong>localhost</strong> para el GPS del móvil.
             </p>
+            <label class="toggle-line">
+              <span>Filtrar lecturas malas (>75m)</span>
+              <input type="checkbox" id="optFilterPoor" ${state.filterPoorGps ? "checked" : ""} />
+            </label>
+            <label class="toggle-line">
+              <span>Suavizar temblor del marcador</span>
+              <input type="checkbox" id="optSmooth" ${state.smoothMarker ? "checked" : ""} />
+            </label>
+            <label class="toggle-line">
+              <span>Seguir cámara al moverte</span>
+              <input type="checkbox" id="optFollow" ${state.followCamera ? "checked" : ""} />
+            </label>
+            <label class="toggle-line">
+              <span>Anclar cofres a calles/caminos OSM</span>
+              <input type="checkbox" id="optOsm" ${state.snapToOsm ? "checked" : ""} />
+            </label>
             <div class="control-row">
-              <button class="btn-secondary" id="toggleOsmBtn">
-                Calles/Caminos OSM: ${state.snapToOsm ? "ON" : "OFF"}
-              </button>
-              <button class="btn-secondary" id="simWalkBtn">Simular paso hacia objetivo</button>
+              <button class="btn-secondary" id="enableCompassBtn">🧭 Activar brújula física</button>
+              <button class="btn-secondary" id="simWalkBtn">Simular paso</button>
               <button class="btn-secondary" id="resetSaveBtn">Borrar partida</button>
             </div>
           `);
-          document.getElementById("toggleOsmBtn").onclick = () => {
-            state.snapToOsm = !state.snapToOsm;
+
+          document.getElementById("optFilterPoor").onchange = e => {
+            state.filterPoorGps = e.target.checked;
             saveProgress();
-            document.getElementById("toggleOsmBtn").textContent = `Calles/Caminos OSM: ${state.snapToOsm ? "ON" : "OFF"}`;
+          };
+          document.getElementById("optSmooth").onchange = e => {
+            state.smoothMarker = e.target.checked;
+            saveProgress();
+          };
+          document.getElementById("optFollow").onchange = e => {
+            state.followCamera = e.target.checked;
+            saveProgress();
+          };
+          document.getElementById("optOsm").onchange = e => {
+            state.snapToOsm = e.target.checked;
+            saveProgress();
+          };
+          document.getElementById("enableCompassBtn").onclick = () => {
+            enableDeviceCompass();
           };
           document.getElementById("simWalkBtn").onclick = () => {
             const target = state.chests.find(c => c.id === state.selectedChestId && !c.opened);
             if (!target) return showToast("No hay objetivo seleccionado");
             const nextLat = state.lat + (target.lat - state.lat) * 0.45;
             const nextLon = state.lon + (target.lon - state.lon) * 0.45;
-            setPosition(nextLat, nextLon, false);
+            setPosition(nextLat, nextLon, false, null);
             map.panTo([nextLat, nextLon]);
             showToast("Avanzando en modo prueba...");
           };
@@ -1193,6 +1374,7 @@
 
     document.getElementById("centerBtn").addEventListener("click", () => {
       map.setView([state.lat, state.lon], 16);
+      enableDeviceCompass();
       showToast("Centrado en tu posición");
     });
 
@@ -1203,6 +1385,7 @@
     loadSave();
     generateChests(7);
     startGpsWatch();
+    enableDeviceCompass();
   </script>
 </body>
 </html>
