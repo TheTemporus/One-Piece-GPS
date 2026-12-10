@@ -53,6 +53,132 @@ import { clearActiveMinigame, startRandomMinigame } from "./minigames.js";
 
 const BUSTER_CALL_COOLDOWN_MS = 18 * 60 * 1000;
 let lastRandomBusterCallAt = 0;
+let baseArrowDeg = 0;
+let currentWobbleAmp = 0;
+
+function getCurrentWeatherObj() {
+  return SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
+}
+
+function syncWeatherVisualEffects() {
+  const weather = getCurrentWeatherObj();
+  for (const w of SEA_WEATHER_EVENTS) {
+    document.body.classList.toggle(`weather-${w.id}`, w.id === weather.id);
+  }
+  if (typeof openRadiusCircle !== "undefined" && openRadiusCircle) {
+    openRadiusCircle.setRadius(getActiveOpenRadius());
+    openRadiusCircle.setStyle({
+      color: weather.circleColor || "#38bdf8",
+      fillColor: weather.circleColor || "#38bdf8",
+      fillOpacity: weather.id === "florian_fog" ? 0.16 : 0.1,
+      weight: weather.id === "storm" ? 2.2 : 1.5,
+      dashArray: weather.id === "florian_fog" ? "4 6" : (weather.id === "storm" ? "6 5" : null)
+    });
+  }
+}
+
+function getActiveBuffSummaryList() {
+  const weather = getCurrentWeatherObj();
+  const wanted = getWantedTier();
+  const titleObj = getEquippedTitleObj();
+  const fruitBonuses = getDevilFruitBonuses();
+  const relicBonuses = getRelicBonuses();
+  const crewCount = (state.collectedCrew || []).length;
+  const terrCount = (state.territories || []).length;
+  const activeRadius = getActiveOpenRadius();
+
+  const lines = [
+    `🌦️ <strong>Clima (${weather.emoji} ${weather.name}):</strong> ${weather.desc} · Botín x${(weather.berryMult || 1).toFixed(2)} · Frutas x${(weather.fruitDropMult || 1).toFixed(2)} · Riesgo x${(weather.penaltyMult || 1).toFixed(2)}`,
+    `📏 <strong>Alcance actual:</strong> ${activeRadius} m (base 35 m${weather.bonusRadius ? ` ${weather.bonusRadius > 0 ? "+" : ""}${weather.bonusRadius} m clima` : ""}${state.magnetCharges > 0 ? " +35 m imán" : ""}${hasCrewPerk("nami_log") ? " +4 m Nami" : ""}${relicBonuses.radiusBonus ? ` +${relicBonuses.radiusBonus} m reliquias` : ""})`,
+    `🏅 <strong>Título (${titleObj.title}):</strong> ${titleObj.perkText} · ${titleObj.desc}`,
+    `👑 <strong>Wanted (${wanted.emoji} ${wanted.title}):</strong> Recompensa ${(wanted.bounty || 0).toLocaleString("es-ES")} · Botín x${(wanted.lootMult || 1).toFixed(2)}`
+  ];
+
+  if (state.doubleLootCharges > 0) {
+    lines.push(`🍶 <strong>Sake de Binks:</strong> x2 Berries en ${state.doubleLootCharges} victoria(s) restante(s).`);
+  }
+  if (state.magnetCharges > 0) {
+    lines.push(`🧲 <strong>Imán de Tesoros:</strong> +35 m de alcance en ${state.magnetCharges} encuentro(s) restante(s).`);
+  }
+  if (state.lootBonusPct > 0) {
+    lines.push(`⚓ <strong>Mejora de Capitán:</strong> +${state.lootBonusPct}% Berries base.`);
+  }
+  if (crewCount > 0) {
+    lines.push(`🏴‍☠️ <strong>Tripulación (${crewCount}):</strong> +${Math.min(20, crewCount * 2)}% botín por emblemas + bonos de rol activos.`);
+  }
+  if (fruitBonuses.ownedCount > 0) {
+    lines.push(`🍎 <strong>Frutas (${fruitBonuses.ownedCount}):</strong> +${fruitBonuses.lootBonusPct}% botín · -${fruitBonuses.penaltyReductionPct}% riesgo · Frutas x${fruitBonuses.fruitDropBoost.toFixed(2)}.`);
+  }
+  if (relicBonuses.ownedCount > 0) {
+    lines.push(`🏺 <strong>Reliquias (${relicBonuses.ownedCount}):</strong> +${relicBonuses.lootBonusPct}% botín · -${relicBonuses.penaltyReductionPct}% riesgo.`);
+  }
+  if (terrCount > 0) {
+    const protectedCount = (state.openedRecord || []).filter(m => m.pinned || m.highlight).length;
+    lines.push(`🏝️ <strong>Zonas y recuerdos:</strong> ${terrCount} territorio(s) conquistado(s) · +${Math.min(15, Math.floor(protectedCount / 2))}% botín por recuerdos fijados/destacados.`);
+  }
+  return lines;
+}
+
+function showTitleAndBuffsSheet() {
+  const titleObj = getEquippedTitleObj();
+  const wanted = getWantedTier();
+  const weather = getCurrentWeatherObj();
+  const buffLines = getActiveBuffSummaryList();
+
+  openSheet(`
+    <div class="sheet-head">
+      <h3 style="margin:0;">🏴‍☠️ "${titleObj.title}"</h3>
+      <button class="close-btn" onclick="closeSheet()">✕</button>
+    </div>
+    <div class="card-row" style="border-color:rgba(251,191,36,0.45);background:rgba(251,191,36,0.08);">
+      <div>
+        <div class="card-title">${wanted.emoji} ${wanted.title} · Recompensa: ${(wanted.bounty || 0).toLocaleString("es-ES")}</div>
+        <div class="card-sub">Logro: <strong>${titleObj.achName}</strong> · ${titleObj.perkText}</div>
+        <div class="card-sub">${titleObj.desc}</div>
+      </div>
+      <span class="badge badge-gold">x${(wanted.lootMult || 1).toFixed(2)}</span>
+    </div>
+    <div class="section-label">Bufos y efectos activos ahora</div>
+    ${buffLines.map(line => `<div class="card-row"><div class="card-sub" style="color:var(--text);margin:0;">${line}</div></div>`).join("")}
+    <div class="control-row">
+      <button class="btn-secondary" onclick="closeSheet(); document.querySelector('.dock-btn[data-tab=bag]')?.click();">Cambiar título / clima</button>
+      <button class="btn-gold" onclick="closeSheet()">Entendido</button>
+    </div>
+  `);
+}
+
+function showMapPointBuffsSheet(lat, lon) {
+  const weather = getCurrentWeatherObj();
+  const placeInfo = resolvePlaceLabel(lat, lon, state.customLandmarks, state.territories);
+  const distToPlayer = Math.round(distanceMeters(state.lat, state.lon, lat, lon));
+  const activeRadius = getActiveOpenRadius();
+  const inReach = distToPlayer <= activeRadius;
+  const nearTerr = (state.territories || []).find(
+    t => typeof t.lat === "number" && typeof t.lon === "number" && distanceMeters(lat, lon, t.lat, t.lon) <= (t.radius || 75)
+  );
+  const buffLines = getActiveBuffSummaryList();
+
+  openSheet(`
+    <div class="sheet-head">
+      <h3 style="margin:0;">🗺️ Bufos en el mapa</h3>
+      <button class="close-btn" onclick="closeSheet()">✕</button>
+    </div>
+    <div class="card-row">
+      <div>
+        <div class="card-title">📌 ${placeInfo.placeName}</div>
+        <div class="card-sub">🌐 ${placeInfo.coordsText} · A <strong>${distToPlayer} m</strong> de ti · Alcance: <strong>${activeRadius} m</strong> (${inReach ? "✅ Dentro del radio" : "⏳ Fuera del radio"})</div>
+        ${nearTerr ? `<div class="card-sub" style="color:#6ee7b7;">🏴‍☠️ Dentro de <strong>${nearTerr.name}</strong> (Nv.${nearTerr.level || 1}, +${nearTerr.income || 25} Berries de tributo)</div>` : ""}
+      </div>
+      <span class="badge badge-gold">${weather.emoji} ${weather.name}</span>
+    </div>
+    <div class="section-label">Efectos activos que aplican aquí</div>
+    ${buffLines.map(line => `<div class="card-row"><div class="card-sub" style="color:var(--text);margin:0;">${line}</div></div>`).join("")}
+    <div class="control-row">
+      <button class="btn-secondary" onclick="rotateWeatherManual(); showMapPointBuffsSheet(${lat}, ${lon});">🔄 Rotar clima</button>
+      <button class="btn-gold" onclick="closeSheet()">Cerrar</button>
+    </div>
+  `);
+}
 
 function updateGpsWarningBanner() {
   const banner = document.getElementById("gpsWarningBanner");
@@ -72,11 +198,6 @@ function updateGpsWarningBanner() {
 function setGpsWarning(msg = "") {
   state.gpsWarningText = msg;
   updateGpsWarningBanner();
-}
-
-function getFunnyNickname() {
-  const eq = getEquippedTitleObj();
-  return eq ? eq.title : "Grumete de Guardia con Resaca";
 }
 
 function equipTitleById(titleId) {
@@ -242,7 +363,7 @@ function tryCollectDevilFruit(chest) {
   const eligible = DEVIL_FRUIT_CATALOG.filter(f => f.sources.includes(sourceKey));
   if (!eligible.length) return "";
 
-  const weatherObjDrop = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
+  const weatherObjDrop = getCurrentWeatherObj();
   const weatherBoost = weatherObjDrop.fruitDropMult || 1.0;
   const fruitBonuses = getDevilFruitBonuses(chest);
   const picked = eligible[Math.floor(Math.random() * eligible.length)];
@@ -258,7 +379,7 @@ function tryCollectDevilFruit(chest) {
       foundAt: Date.now(),
       fromLabel: chest.title
     });
-    if (state.devilFruits.length >= 10) unlockFunnyAchievement("fa_fruit_collector");
+    if (state.devilFruits.length >= 5) unlockFunnyAchievement("fa_fruit_collector");
     return ` · 🍎 ¡Fruta del Diablo: ${picked.emoji} ${picked.name}!`;
   }
   existing.count = (existing.count || 1) + 1;
@@ -372,6 +493,11 @@ const memoryLayerGroup = L.layerGroup().addTo(map);
 const supplyLayerGroup = L.layerGroup().addTo(map);
 const chestLayerGroup = L.layerGroup().addTo(map);
 
+map.on("click", e => {
+  if (!e?.latlng) return;
+  showMapPointBuffsSheet(e.latlng.lat, e.latlng.lng);
+});
+
 let showMemoryPins = true;
 let memoryFilterMode = "all";
 
@@ -464,7 +590,8 @@ function renderSupplyPosts() {
       iconAnchor: [16, 16]
     });
     const m = L.marker([post.lat, post.lon], { icon }).addTo(supplyLayerGroup);
-    m.on("click", () => {
+    m.on("click", e => {
+      L.DomEvent.stopPropagation(e);
       const d = Math.round(distanceMeters(state.lat, state.lon, post.lat, post.lon));
       const statusTxt = ready ? "Lista para girar" : `Enfriamiento: ${formatRemainingMs(rem)}`;
       openSheet(`
@@ -965,7 +1092,7 @@ function finalizeEncounter(chest, won, reasonText = "") {
     const totalPenRed = Math.min(34, (fruitBonuses.penaltyReductionPct || 0) + (relicBonuses.penaltyReductionPct || 0));
     const fruitPenMult = Math.max(0.66, 1 - totalPenRed / 100);
     const ambushPenMult = chest.isAmbush ? 1.2 : 1.0;
-    const weatherObjPen = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
+    const weatherObjPen = getCurrentWeatherObj();
     const weatherPenMult = weatherObjPen.penaltyMult || 1.0;
     const pen = Math.round((chest.rarity.penalty || 60) * (1 + (wanted.diffBonus || 0) * 0.16) * chopperMult * fruitPenMult * ambushPenMult * weatherPenMult) + stakeUsed;
     state.berries = Math.max(0, state.berries - pen);
@@ -1011,7 +1138,7 @@ function finalizeEncounter(chest, won, reasonText = "") {
   if (hasCrewPerk("jinbe_sea")) crewRolePct += 5;
   if (hasCrewPerk("sunny_figure")) crewRolePct += 6;
 
-  const weatherObj = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
+  const weatherObj = getCurrentWeatherObj();
   const baseReward = Math.round(95 * (chest.rarity.mult || 1));
   const robinBonus = chest.chainMeta && hasCrewPerk("robin_poneglyph") ? 25 : 0;
   const relicBonusesWin = getRelicBonuses(chest);
@@ -1178,13 +1305,7 @@ function useInventoryItem(itemId) {
   if (itemId === "magnet") {
     state.inventory.magnet -= 1;
     state.magnetCharges += 3;
-    const curWeatherCircle = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
-  openRadiusCircle.setRadius(getActiveOpenRadius());
-  openRadiusCircle.setStyle({
-    color: curWeatherCircle.circleColor || "#38bdf8",
-    fillColor: curWeatherCircle.circleColor || "#38bdf8",
-    dashArray: curWeatherCircle.id === "florian_fog" ? "4 6" : null
-  });
+    syncWeatherVisualEffects();
     saveProgress();
     updateHud();
     closeSheet();
@@ -1337,7 +1458,8 @@ function renderChests() {
       iconAnchor: [17, 17]
     });
     const m = L.marker([chest.lat, chest.lon], { icon }).addTo(chestLayerGroup);
-    m.on("click", () => {
+    m.on("click", e => {
+      L.DomEvent.stopPropagation(e);
       state.selectedChestId = chest.id;
       updateHud();
       showToast(`${chest.title} · ${chest.rarity.name}`);
@@ -1350,20 +1472,31 @@ function renderBuffs() {
   const wanted = getWantedTier();
   const shields = state.inventory.shield || 0;
   const terrCount = (state.territories || []).length;
-  const curWeather = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
+  const curWeather = getCurrentWeatherObj();
   const chips = [
-    { text: `${curWeather.emoji} ${curWeather.name}`, cls: "weather-tag" },
-    { text: `📅 Día ${state.daysPlayed} · ${state.dailyStreak}d`, cls: "gold-tag" },
-    { text: `${wanted.emoji} ${wanted.title}`, cls: "" },
-    { text: `🛡️ x${shields}`, cls: "shield-tag" }
+    { text: `${curWeather.emoji} ${curWeather.name}`, cls: "weather-tag", action: "weather" },
+    { text: `📅 Día ${state.daysPlayed} · ${state.dailyStreak}d`, cls: "gold-tag", action: "buffs" },
+    { text: `${wanted.emoji} ${wanted.title}`, cls: "", action: "title" },
+    { text: `🛡️ x${shields}`, cls: "shield-tag", action: "buffs" }
   ];
-  if (terrCount > 0) chips.push({ text: `🏴‍☠️ ${terrCount} zonas`, cls: "" });
-  if (state.activeChain) chips.push({ text: `🗺️ ${state.activeChain.step}/${state.activeChain.totalSteps}`, cls: "gold-tag" });
-  if (state.streakCount > 0) chips.push({ text: `🔥 Racha ${state.streakCount}`, cls: "" });
-  if (state.doubleLootCharges > 0) chips.push({ text: `🍶 x2 (${state.doubleLootCharges})`, cls: "gold-tag" });
-  if (state.magnetCharges > 0) chips.push({ text: `🧲 (${state.magnetCharges})`, cls: "shield-tag" });
-  if (state.lootBonusPct > 0) chips.push({ text: `⚓ +${state.lootBonusPct}%`, cls: "" });
-  strip.innerHTML = chips.map(c => `<span class="buff-tag ${c.cls}">${c.text}</span>`).join("");
+  if (terrCount > 0) chips.push({ text: `🏴‍☠️ ${terrCount} zonas`, cls: "", action: "buffs" });
+  if (state.activeChain) chips.push({ text: `🗺️ ${state.activeChain.step}/${state.activeChain.totalSteps}`, cls: "gold-tag", action: "buffs" });
+  if (state.streakCount > 0) chips.push({ text: `🔥 Racha ${state.streakCount}`, cls: "", action: "buffs" });
+  if (state.doubleLootCharges > 0) chips.push({ text: `🍶 x2 (${state.doubleLootCharges})`, cls: "gold-tag", action: "buffs" });
+  if (state.magnetCharges > 0) chips.push({ text: `🧲 (${state.magnetCharges})`, cls: "shield-tag", action: "buffs" });
+  if (state.lootBonusPct > 0) chips.push({ text: `⚓ +${state.lootBonusPct}%`, cls: "", action: "buffs" });
+  strip.innerHTML = chips.map(c => `<span class="buff-tag ${c.cls}" data-chip-action="${c.action}">${c.text}</span>`).join("");
+  strip.querySelectorAll("[data-chip-action]").forEach(el => {
+    el.onclick = () => {
+      if (el.dataset.chipAction === "weather") {
+        showToast(`${curWeather.emoji} ${curWeather.name}: ${curWeather.desc}`);
+      } else if (el.dataset.chipAction === "title") {
+        showTitleAndBuffsSheet();
+      } else {
+        showMapPointBuffsSheet(state.lat, state.lon);
+      }
+    };
+  });
 }
 
 function updateAccuracyBadge() {
@@ -1387,11 +1520,13 @@ function updateQuestAlertDot() {
 function updateHud() {
   document.getElementById("berriesCount").textContent = state.berries.toLocaleString("es-ES");
   document.getElementById("gpsStatus").textContent = state.hasRealGps ? "GPS" : "Prueba";
+  const titleObj = getEquippedTitleObj();
+  const wantedHudEl = document.getElementById("wantedHudText");
+  if (wantedHudEl) wantedHudEl.textContent = titleObj.title;
   updateAccuracyBadge();
   updateGpsWarningBanner();
-  if (typeof renderBuffStrip === "function") renderBuffStrip();
   updateQuestAlertDot();
-  openRadiusCircle.setRadius(getActiveOpenRadius());
+  syncWeatherVisualEffects();
   renderBuffs();
 
   const openChests = getFilteredChests();
@@ -1432,6 +1567,8 @@ function updateHud() {
   const openRadius = getActiveOpenRadius();
 
   if (!target) {
+    baseArrowDeg = 0;
+    currentWobbleAmp = 0;
     document.getElementById("targetName").textContent = "Sin objetivos activos";
     document.getElementById("targetDist").textContent = "Pulsa 🎲 para generar más";
     document.getElementById("compassArrow").style.transform = "rotate(0deg)";
@@ -1441,7 +1578,7 @@ function updateHud() {
   }
 
   targetRouteLine.setLatLngs([[state.lat, state.lon], [target.lat, target.lon]]);
-  const activeWeatherStyle = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
+  const activeWeatherStyle = getCurrentWeatherObj();
   targetRouteLine.setStyle({
     color:
       target.chainMeta ? "#fbbf24" :
@@ -1460,18 +1597,18 @@ function updateHud() {
   } else {
     document.getElementById("headingModeLabel").textContent = "Rumbo mapa";
   }
-  const weatherCur = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
-  const weatherWobble = weatherCur.wobbleAmp || 0;
+  const weatherWobble = activeWeatherStyle.wobbleAmp || 0;
   const sakeWobble = (state.sakeSipCount || 0) >= 3 ? 9 : 0;
-  const totalWobble = Math.max(weatherWobble, sakeWobble);
-  if (totalWobble > 0) {
-    arrowDeg += Math.sin(Date.now() / 240) * totalWobble;
-  }
+  baseArrowDeg = arrowDeg;
+  currentWobbleAmp = Math.max(weatherWobble, sakeWobble);
+  const liveDeg = currentWobbleAmp > 0
+    ? baseArrowDeg + Math.sin(Date.now() / 240) * currentWobbleAmp
+    : baseArrowDeg;
 
   const sameLabel = target.title.trim().toLowerCase() === target.rarity.name.trim().toLowerCase();
   document.getElementById("targetName").textContent = sameLabel ? target.title : `${target.title} · ${target.rarity.name}`;
   document.getElementById("targetDist").textContent = `${Math.round(dist)} m · Rumbo ${Math.round(brg)}°`;
-  document.getElementById("compassArrow").style.transform = `rotate(${arrowDeg}deg)`;
+  document.getElementById("compassArrow").style.transform = `rotate(${liveDeg}deg)`;
 
   if (dist <= openRadius) {
     const isEnemy = target.rarity.kind === "enemy";
@@ -1498,6 +1635,14 @@ function updateHud() {
     }
   }
 }
+
+setInterval(() => {
+  if (currentWobbleAmp <= 0) return;
+  const arrowEl = document.getElementById("compassArrow");
+  if (!arrowEl) return;
+  const deg = baseArrowDeg + Math.sin(Date.now() / 240) * currentWobbleAmp;
+  arrowEl.style.transform = `rotate(${deg}deg)`;
+}, 60);
 
 function applyPositionToMap(lat, lon, accMeters = null) {
   playerMarker.setLatLng([lat, lon]);
@@ -1598,15 +1743,18 @@ function handleOrientation(e) {
 function startGpsWatch() {
   if (!("geolocation" in navigator)) {
     setGpsWarning("Este navegador no expone geolocalización; usando posición de prueba.");
+    generateChests(8, false);
     return;
   }
+  let initialGenerated = false;
   navigator.geolocation.watchPosition(
     pos => {
       const firstFix = !state.hasRealGps;
       const acc = typeof pos.coords.accuracy === "number" ? pos.coords.accuracy : null;
       setPosition(pos.coords.latitude, pos.coords.longitude, true, acc);
       ensureLandmarksCached(state.lat, state.lon);
-      if (firstFix) {
+      if ((firstFix || !initialGenerated) && !initialGenerated) {
+        initialGenerated = true;
         map.setView([state.lat, state.lon], 16);
         generateChests(8, false);
       }
@@ -1614,6 +1762,10 @@ function startGpsWatch() {
     err => {
       console.warn("GPS error:", err.message);
       setGpsWarning(`Aviso GPS (${err.message || "señal no disponible"}). Posible fallo de cobertura o red.`);
+      if (!initialGenerated) {
+        initialGenerated = true;
+        generateChests(8, false);
+      }
       updateHud();
     },
     { enableHighAccuracy: true, maximumAge: 1500, timeout: 12000 }
@@ -1648,6 +1800,10 @@ function closeSheet() {
 
 modalBackdrop.addEventListener("click", e => {
   if (e.target === modalBackdrop) cancelMinigame();
+});
+
+document.getElementById("wantedChip")?.addEventListener("click", () => {
+  showTitleAndBuffsSheet();
 });
 
 function renderMissionsSheet() {
@@ -1740,7 +1896,6 @@ function renderMissionsSheet() {
 
 function renderInventorySheet() {
   syncDailyTracker();
-  const wanted = getWantedTier();
   const ownedCrew = state.collectedCrew || [];
   const crewBonusPct = Math.min(20, ownedCrew.length * 2);
 
@@ -2198,49 +2353,40 @@ function renderConfigSheet() {
     state.autoWeather = true;
     state.lastWeatherChangeAt = Date.now();
     state.soundFeedback = true;
-    state.radiusMeters = 650;
     state.logPoseMode = "auto";
     state.weatherId = "calm";
-    state.visitedPlaces = [];
     state.missions = defaultMissions();
-    ensureSupplyPostsAround(state.lat, state.lon);
-    renderTerritories();
+    territoryLayerGroup.clearLayers();
     renderMemories();
+    applyPointerVisualStyle();
+    ensureSupplyPostsAround(state.lat, state.lon);
+    generateChests(8, false);
     updateHud();
-    renderConfigSheet();
+    closeSheet();
     showToast("Partida reiniciada");
   };
 }
 
+function setActiveDockTab(tabName) {
+  document.querySelectorAll(".dock-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.tab === tabName);
+  });
+}
+
 document.querySelectorAll(".dock-btn").forEach(btn => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll(".dock-btn").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
     const tab = btn.dataset.tab;
-
+    setActiveDockTab(tab);
     if (tab === "chests") {
+      closeSheet();
       const openChests = getFilteredChests();
-      const rows = openChests.map(c => {
-        const d = Math.round(distanceMeters(state.lat, state.lon, c.lat, c.lon));
-        return `
-          <div class="card-row">
-            <div>
-              <div class="card-title">${c.chainMeta ? "🗺️" : c.rarity.emoji} ${c.title}</div>
-              <div class="card-sub">
-                <span class="badge ${c.rarity.badge}">${c.rarity.name}</span> · ${d} m
-              </div>
-            </div>
-            <button class="btn-secondary" onclick="focusChest('${c.id}')">Apuntar</button>
-          </div>
-        `;
-      }).join("");
-      openSheet(`
-        <div class="sheet-head">
-          <h3 style="margin: 0;">Objetivos en la zona (${openChests.length})</h3>
-          <button class="close-btn" onclick="closeSheet()">✕</button>
-        </div>
-        ${rows || "<p class='card-sub'>No hay objetivos activos. Pulsa 🎲 para generar más.</p>"}
-      `);
+      const target = openChests.find(c => c.id === state.selectedChestId) || openChests[0];
+      if (target) {
+        map.panTo([target.lat, target.lon]);
+        showToast(`Rumbo a ${target.title}`);
+      } else {
+        showToast("No hay encuentros activos en el mapa");
+      }
     } else if (tab === "quests") {
       renderMissionsSheet();
     } else if (tab === "bag") {
@@ -2253,133 +2399,38 @@ document.querySelectorAll(".dock-btn").forEach(btn => {
   });
 });
 
-window.focusChest = function(id) {
-  state.selectedChestId = id;
-  const c = state.chests.find(x => x.id === id);
-  if (c) map.panTo([c.lat, c.lon]);
+document.getElementById("logposeBar").addEventListener("click", () => {
+  const openChests = getFilteredChests();
+  if (!openChests.length) return showToast("Sin objetivos activos");
+  const idx = openChests.findIndex(c => c.id === state.selectedChestId);
+  const next = openChests[(idx + 1) % openChests.length];
+  state.selectedChestId = next.id;
   updateHud();
-  closeSheet();
-};
-window.useInventoryItem = useInventoryItem;
-window.buyShopEntry = buyShopEntry;
-window.claimMission = claimMission;
-window.claimDailyBonus = claimDailyBonus;
-window.spinSupplyPost = spinSupplyPost;
-window.cancelMinigame = cancelMinigame;
-window.closeSheet = closeSheet;
-window.collectTerritoryIncome = collectTerritoryIncome;
-window.focusMemoryLocation = focusMemoryLocation;
-window.togglePinMemory = togglePinMemory;
-window.startTreasureChain = startTreasureChain;
-window.lowerWantedProfile = lowerWantedProfile;
-window.equipTitleById = equipTitleById;
-window.setGpsPointerStyle = setGpsPointerStyle;
-window.setMemoryFilter = function(mode) {
-  memoryFilterMode = mode;
-  renderMemories();
-  renderInventorySheet();
-};
-window.refreshAreaLandmarks = async function() {
-  showToast("Buscando monumentos y puntos destacados...");
-  const pois = await ensureLandmarksCached(state.lat, state.lon);
-  showToast(`Caché actualizada: ${pois.length} puntos en la zona`);
-};
-window.toggleMemoryPins = function() {
-  showMemoryPins = !showMemoryPins;
-  renderMemories();
-  renderInventorySheet();
-  showToast(showMemoryPins ? "Recuerdos 📍 visibles en el mapa" : "Recuerdos 📍 ocultos");
-};
-window.setLogPoseMode = function(mode) {
-  state.logPoseMode = mode;
-  state.selectedChestId = null;
-  saveProgress();
-  updateHud();
-  renderInventorySheet();
-  showToast(`Log Pose: ${LOGPOSE_MODES[mode] || mode}`);
-};
-window.setSeaWeather = function(weatherId) {
-  state.weatherId = weatherId;
-  saveProgress();
-  updateHud();
-  renderInventorySheet();
-  const w = SEA_WEATHER_EVENTS.find(x => x.id === weatherId);
-  if (w) showToast(`${w.emoji} ${w.name}: ${w.desc}`);
-};
-window.claimEndgameGoal = claimEndgameGoal;
-window.launchEncounterMinigame = launchEncounterMinigame;
-window.upgradeTerritory = upgradeTerritory;
-window.setNodeFilter = function(mode) {
-  state.nodeFilter = mode;
-  state.selectedChestId = null;
-  saveProgress();
-  renderChests();
-  updateHud();
-  renderInventorySheet();
-  showToast(`Filtro de mapa: ${MAP_NODE_FILTERS[mode] || mode}`);
-};
-window.toggleAutoWeather = function() {
-  state.autoWeather = !state.autoWeather;
-  state.lastWeatherChangeAt = Date.now();
-  saveProgress();
-  renderInventorySheet();
-  showToast(state.autoWeather ? "Clima automático activado (cada 20 min)" : "Clima automático desactivado");
-};
-window.rotateWeatherManual = function() {
-  rotateSeaWeatherIfNeeded(Date.now(), true);
-  saveProgress();
-  updateHud();
-  renderInventorySheet();
-  const w = SEA_WEATHER_EVENTS.find(x => x.id === state.weatherId);
-  if (w) showToast(`Nuevo clima: ${w.emoji} ${w.name}`);
-};
-window.addCustomLandmarkHere = function() {
-  const input = document.getElementById("customPoiNameInput");
-  const rawName = (input?.value || "").trim();
-  const name = rawName || `Punto marcado (${state.lat.toFixed(3)}, ${state.lon.toFixed(3)})`;
-  state.customLandmarks = [
-    { id: `poi_${Date.now()}`, name, lat: state.lat, lon: state.lon, createdAt: Date.now() },
-    ...(state.customLandmarks || [])
-  ].slice(0, 60);
-  saveProgress();
-  renderInventorySheet();
-  showToast(`🏛️ Punto destacado guardado: ${name}`);
-};
-
-document.getElementById("logposeBar")?.addEventListener("click", () => {
-  const keys = Object.keys(LOGPOSE_MODES);
-  const idx = keys.indexOf(state.logPoseMode || "auto");
-  const next = keys[(idx + 1) % keys.length];
-  state.logPoseMode = next;
-  state.selectedChestId = null;
-  saveProgress();
-  updateHud();
-  showToast(`🧭 Rumbo Log Pose: ${LOGPOSE_MODES[next]}`);
+  map.panTo([next.lat, next.lon]);
+  showToast(`Objetivo: ${next.title}`);
 });
 
 document.getElementById("centerBtn").addEventListener("click", () => {
   map.setView([state.lat, state.lon], 16);
-  enableDeviceCompass();
   showToast("Centrado en tu posición");
 });
 
-function triggerDiceRespawn(forcePay = false) {
+document.getElementById("respawnBtn").addEventListener("click", () => {
   const now = Date.now();
-  const relicDiceRed = (getRelicBonuses().diceSecReduction || 0) * 1000;
-  const effectiveCooldown = Math.max(15000, DICE_COOLDOWN_MS - relicDiceRed);
-  const remMs = Math.max(0, effectiveCooldown - (now - (state.lastDiceRollAt || 0)));
-  if (remMs > 0 && !forcePay) {
-    const remSec = Math.ceil(remMs / 1000);
+  const cdLeft = DICE_COOLDOWN_MS - (now - (state.lastDiceRollAt || 0));
+  if (cdLeft > 0) {
+    const secLeft = Math.ceil(cdLeft / 1000);
+    const canForce = state.berries >= DICE_FORCE_COST;
     openSheet(`
       <div class="sheet-head">
-        <h3 style="margin:0;">🎲 Dado en enfriamiento</h3>
+        <h3 style="margin:0;">🎲 Dado en enfriamiento (${secLeft}s)</h3>
         <button class="close-btn" onclick="closeSheet()">✕</button>
       </div>
-      <p class="card-sub" style="margin-top:4px;">El dado tiene freno anti-abuso para no spamear. Quedan <strong>${remSec}s</strong> para tirada gratis.</p>
-      <p class="card-sub">Si no quieres esperar, puedes forzar una tirada ahora mismo por <strong>${DICE_FORCE_COST} Berries</strong>.</p>
+      <p class="card-sub" style="margin-top:4px;">La tirada gratuita del dado tarda <strong>45 segundos</strong> entre usos para evitar spam en la ruta.</p>
+      <p class="card-sub">¿Quieres esperar <strong>${secLeft}s</strong> o forzar la tirada ahora por <strong>${DICE_FORCE_COST} Berries</strong>?</p>
       <div class="control-row">
-        <button class="btn-secondary" onclick="closeSheet()">Esperar (${remSec}s)</button>
-        <button class="btn-gold" ${state.berries < DICE_FORCE_COST ? "disabled" : ""} onclick="forceDiceRespawnNow()">Forzar (${DICE_FORCE_COST} 💰)</button>
+        <button class="btn-secondary" onclick="closeSheet()">Esperar ${secLeft}s</button>
+        <button class="btn-gold" ${!canForce ? "disabled" : ""} onclick="forceDiceRespawn()">⚡ Forzar ahora (${DICE_FORCE_COST} 💰)</button>
       </div>
     `);
     return;
@@ -2387,56 +2438,172 @@ function triggerDiceRespawn(forcePay = false) {
   state.lastDiceRollAt = now;
   saveProgress();
   generateChests(8, false);
-}
+});
 
-window.forceDiceRespawnNow = function() {
+window.forceDiceRespawn = () => {
+  const now = Date.now();
+  const cdLeft = DICE_COOLDOWN_MS - (now - (state.lastDiceRollAt || 0));
+  if (cdLeft <= 0) {
+    state.lastDiceRollAt = now;
+    closeSheet();
+    saveProgress();
+    generateChests(8, false);
+    return;
+  }
   if (state.berries < DICE_FORCE_COST) {
     showToast(`Necesitas ${DICE_FORCE_COST} Berries para forzar el dado`);
     return;
   }
   state.berries -= DICE_FORCE_COST;
-  state.lastDiceRollAt = Date.now();
+  state.lastDiceRollAt = now;
   closeSheet();
   saveProgress();
-  updateHud();
   generateChests(8, false);
-  showToast(`🎲 Tirada forzada (-${DICE_FORCE_COST} Berries)`);
+  showToast(`⚡ Tirada forzada (-${DICE_FORCE_COST} Berries)`);
 };
 
-document.getElementById("respawnBtn").addEventListener("click", () => {
-  triggerDiceRespawn(false);
-});
+window.closeSheet = closeSheet;
+window.cancelMinigame = cancelMinigame;
+window.launchEncounterMinigame = launchEncounterMinigame;
+window.claimMission = claimMission;
+window.claimEndgameGoal = claimEndgameGoal;
+window.claimDailyBonus = claimDailyBonus;
+window.buyShopEntry = buyShopEntry;
+window.useInventoryItem = useInventoryItem;
+window.spinSupplyPost = spinSupplyPost;
+window.startTreasureChain = startTreasureChain;
+window.lowerWantedProfile = lowerWantedProfile;
+window.collectTerritoryIncome = collectTerritoryIncome;
+window.upgradeTerritory = upgradeTerritory;
+window.togglePinMemory = togglePinMemory;
+window.focusMemoryLocation = focusMemoryLocation;
+window.equipTitleById = equipTitleById;
+window.setGpsPointerStyle = setGpsPointerStyle;
+window.showTitleAndBuffsSheet = showTitleAndBuffsSheet;
+window.showMapPointBuffsSheet = showMapPointBuffsSheet;
+
+window.setLogPoseMode = mode => {
+  if (!LOGPOSE_MODES[mode]) return;
+  state.logPoseMode = mode;
+  state.selectedChestId = null;
+  saveProgress();
+  updateHud();
+  renderInventorySheet();
+  showToast(`Log Pose: ${LOGPOSE_MODES[mode]}`);
+};
+
+window.setSeaWeather = weatherId => {
+  if (!SEA_WEATHER_EVENTS.some(w => w.id === weatherId)) return;
+  state.weatherId = weatherId;
+  state.lastWeatherChangeAt = Date.now();
+  saveProgress();
+  updateHud();
+  renderInventorySheet();
+  const wObj = SEA_WEATHER_EVENTS.find(w => w.id === weatherId);
+  showToast(`${wObj.emoji} Clima: ${wObj.name}`);
+};
+
+window.rotateWeatherManual = () => {
+  rotateSeaWeatherIfNeeded(Date.now(), true);
+  saveProgress();
+  updateHud();
+  const wObj = getCurrentWeatherObj();
+  showToast(`🔄 Nuevo clima: ${wObj.emoji} ${wObj.name}`);
+};
+
+window.toggleAutoWeather = () => {
+  state.autoWeather = !state.autoWeather;
+  if (state.autoWeather && !state.lastWeatherChangeAt) state.lastWeatherChangeAt = Date.now();
+  saveProgress();
+  updateHud();
+  renderInventorySheet();
+  showToast(`Clima automático: ${state.autoWeather ? "ON (cada 20 min)" : "OFF"}`);
+};
+
+window.setNodeFilter = filterKey => {
+  if (!MAP_NODE_FILTERS[filterKey]) return;
+  state.nodeFilter = filterKey;
+  state.selectedChestId = null;
+  saveProgress();
+  renderChests();
+  updateHud();
+  renderInventorySheet();
+  showToast(`Filtro: ${MAP_NODE_FILTERS[filterKey]}`);
+};
+
+window.toggleMemoryPins = () => {
+  showMemoryPins = !showMemoryPins;
+  renderMemories();
+  renderInventorySheet();
+  showToast(showMemoryPins ? "Recuerdos 📍 visibles en el mapa" : "Recuerdos 📍 ocultos en el mapa");
+};
+
+window.setMemoryFilter = mode => {
+  memoryFilterMode = ["all", "pinned", "landmark"].includes(mode) ? mode : "all";
+  renderMemories();
+  renderInventorySheet();
+};
+
+window.refreshAreaLandmarks = async () => {
+  showToast("Buscando monumentos y puntos de interés...");
+  const pois = await ensureLandmarksCached(state.lat, state.lon);
+  showToast(`🏛️ ${pois.length} puntos cacheados en esta zona`);
+};
+
+window.addCustomLandmarkHere = () => {
+  const input = document.getElementById("customPoiNameInput");
+  const rawName = (input?.value || "").trim();
+  const name = rawName || `Punto Marcado #${(state.customLandmarks || []).length + 1}`;
+  if (!Array.isArray(state.customLandmarks)) state.customLandmarks = [];
+  state.customLandmarks.unshift({
+    id: `poi_${Date.now()}`,
+    name,
+    lat: state.lat,
+    lon: state.lon,
+    createdAt: Date.now()
+  });
+  state.customLandmarks = state.customLandmarks.slice(0, 80);
+  saveProgress();
+  renderInventorySheet();
+  showToast(`📌 Guardado: ${name}`);
+};
+
+loadSave();
+applyPointerVisualStyle();
+renderTerritories();
+renderMemories();
+ensureSupplyPostsAround(state.lat, state.lon);
+applyPositionToMap(state.lat, state.lon, state.accuracy);
+setGpsWarning("Sin señal GPS directa del móvil: usando ubicación de prueba/respaldo.");
+updateHud();
+generateChests(8, false);
+startGpsWatch();
 
 setInterval(() => {
-  if (!state.autoRespawn) return;
-  const openCount = state.chests.filter(c => !c.opened).length;
-  if (openCount < MAX_ACTIVE_NODES) {
-    generateChests(2, true);
-  }
-  if (!state.flashBounty && Math.random() < 0.28) {
-    triggerDenDenMushiFlash();
+  let changed = false;
+  if (rotateSeaWeatherIfNeeded(Date.now(), false)) changed = true;
+  if (state.autoRespawn) {
+    const activeOpen = (state.chests || []).filter(c => !c.opened).length;
+    if (activeOpen < 4) {
+      generateChests(5, true);
+      changed = true;
+    }
   }
   maybeTriggerRandomBusterCall();
-  checkEasterEggs("tick");
+  if (state.flashBounty && Date.now() > state.flashBounty.expiresAt && !state.flashBounty.completed) {
+    state.flashBounty = null;
+    changed = true;
+  }
+  if (!state.flashBounty && Math.random() < 0.25) {
+    triggerDenDenMushiFlash();
+    changed = true;
+  }
+  if (changed) {
+    saveProgress();
+    updateHud();
+  }
 }, AUTO_SPAWN_INTERVAL_MS);
 
 setInterval(() => {
-  if (rotateSeaWeatherIfNeeded()) {
-    saveProgress();
-    updateHud();
-    const w = SEA_WEATHER_EVENTS.find(x => x.id === state.weatherId);
-    if (w) showToast(`🌦️ Cambio de clima: ${w.emoji} ${w.name}`);
-  }
-}, 60 * 1000);
-
-loadSave();
-syncDailyTracker();
-state.openedRecord = pruneMemoriesSmart(state.openedRecord || []);
-ensureSupplyPostsAround(state.lat, state.lon);
-renderTerritories();
-renderMemories();
-ensureLandmarksCached(state.lat, state.lon);
-applyPointerVisualStyle();
-generateChests(8, false);
-startGpsWatch();
-enableDeviceCompass();
+  renderSupplyPosts();
+}, 15000);

@@ -313,7 +313,7 @@ export const ENEMY_TEMPLATES = [
 export const RELIC_CATALOG = [
   { id: "rel_poneglyph_roto", name: "Poneglyph de Piedra Salina", rarity: "Legendaria", emoji: "🗿", sourceLabel: "Oro / Maldito", perkText: "+2.0% botín por reliquia (hasta +24%)", lootPct: 2.0 },
   { id: "rel_log_eterno", name: "Log Pose de Cristal de Skypiea", rarity: "Épica", emoji: "🧭", sourceLabel: "Oro / Maldito", perkText: "+1.5% botín y +1 m de radio base", lootPct: 1.5, radiusBonus: 1 },
-  { id: "rel_brujula_marea", name: "Brújula del Viento de Wano", rarity: "Épica", emoji: "🎐", sourceLabel: "Oro / Maldito", perkText: "+1.5% botín en clima de Tormenta o Marea", lootPct: 1.5 },
+  { id: "rel_brujula_marea", name: "Brújula del Viento de Wano", rarity: "Épica", emoji: "🎐", sourceLabel: "Oro / Maldito", perkText: "+1.5% botín en clima de Tormenta o Marea", lootPct: 1.5, weatherIds: ["storm", "gold_rush"] },
   { id: "rel_sable_oxidado", name: "Hoja de Kurogane Ancestral", rarity: "Legendaria", emoji: "⚔️", sourceLabel: "Oro / Maldito", perkText: "+2.5% botín contra enemigos", lootPct: 2.5, enemyOnlyPct: 2.5 },
   { id: "rel_moneda_dorada", name: "Doblón del Rey de las Caletas", rarity: "Rara", emoji: "🪙", sourceLabel: "Oro / Maldito", perkText: "+1.2% botín y -1.0% penalización al caer", lootPct: 1.2, penPct: 1.0 },
   { id: "rel_linterna_faro", name: "Linterna del Faro Olvidado", rarity: "Rara", emoji: "🏮", sourceLabel: "Oro / Maldito", perkText: "+1.2% botín y +10 Berries en faros ⚓", lootPct: 1.2, postBonus: 10 },
@@ -467,6 +467,7 @@ export const state = {
   chests: [],
   activeChain: null,
   chainsCompleted: 0,
+  lastTreasureChainDay: null,
   selectedChestId: null,
   nodeFilter: "all",
   snapToOsm: true,
@@ -584,6 +585,16 @@ export function rotateSeaWeatherIfNeeded(nowTs = Date.now(), forceNext = false) 
   return true;
 }
 
+function dayKeyToLocalMidnightMs(dayKey) {
+  const parts = String(dayKey || "").split("-");
+  if (parts.length !== 3) return null;
+  const y = Number(parts[0]);
+  const m = Number(parts[1]);
+  const d = Number(parts[2]);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d).getTime();
+}
+
 export function syncDailyTracker(nowTs = Date.now()) {
   const todayKey = getLocalDayKey(nowTs);
   if (!state.lastPlayDay) {
@@ -594,9 +605,11 @@ export function syncDailyTracker(nowTs = Date.now()) {
   }
   if (state.lastPlayDay === todayKey) return;
 
-  const prevDate = new Date(`${state.lastPlayDay}T12:00:00`);
-  const currDate = new Date(`${todayKey}T12:00:00`);
-  const diffDays = Math.round((currDate - prevDate) / (24 * 60 * 60 * 1000));
+  const prevMs = dayKeyToLocalMidnightMs(state.lastPlayDay);
+  const currMs = dayKeyToLocalMidnightMs(todayKey);
+  const diffDays = prevMs !== null && currMs !== null
+    ? Math.round((currMs - prevMs) / (24 * 60 * 60 * 1000))
+    : 1;
 
   state.daysPlayed = (state.daysPlayed || 1) + 1;
   state.dailyStreak = diffDays === 1 ? (state.dailyStreak || 0) + 1 : 1;
@@ -693,7 +706,10 @@ export function getRelicBonuses(chest = null) {
     const count = typeof item === "object" && item?.count ? item.count : 1;
     const stackMult = 1 + Math.min(2, (count - 1) * 0.25);
 
-    lootBonusPct += (def.lootPct || 0) * stackMult;
+    const weatherMatches = !Array.isArray(def.weatherIds) || def.weatherIds.includes(state.weatherId);
+    if (weatherMatches) {
+      lootBonusPct += (def.lootPct || 0) * stackMult;
+    }
     if (isEnemy && def.enemyOnlyPct) {
       lootBonusPct += def.enemyOnlyPct * stackMult;
     }
@@ -729,7 +745,7 @@ export function getActiveOpenRadius() {
   const weather = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
   const namiBonus = hasCrewPerk("nami_log") ? 4 : 0;
   const relicBonus = getRelicBonuses().radiusBonus || 0;
-  return BASE_RADIUS_METERS + (state.magnetCharges > 0 ? 35 : 0) + (weather.bonusRadius || 0) + namiBonus + relicBonus;
+  return Math.max(15, BASE_RADIUS_METERS + (state.magnetCharges > 0 ? 35 : 0) + (weather.bonusRadius || 0) + namiBonus + relicBonus);
 }
 
 export function exportSaveData() {
@@ -743,6 +759,7 @@ export function exportSaveData() {
     bestSingleLoot: state.bestSingleLoot,
     wantedScore: state.wantedScore,
     chainsCompleted: state.chainsCompleted,
+    lastTreasureChainDay: state.lastTreasureChainDay || null,
     lootBonusPct: state.lootBonusPct,
     magnetCharges: state.magnetCharges,
     doubleLootCharges: state.doubleLootCharges,
@@ -799,6 +816,9 @@ export function applyLoadedSave(p) {
   if (typeof p.bestSingleLoot === "number") state.bestSingleLoot = p.bestSingleLoot;
   if (typeof p.wantedScore === "number") state.wantedScore = p.wantedScore;
   if (typeof p.chainsCompleted === "number") state.chainsCompleted = p.chainsCompleted;
+  if (typeof p.lastTreasureChainDay === "string" || p.lastTreasureChainDay === null) {
+    state.lastTreasureChainDay = p.lastTreasureChainDay;
+  }
   if (typeof p.lootBonusPct === "number") state.lootBonusPct = p.lootBonusPct;
   if (typeof p.magnetCharges === "number") state.magnetCharges = p.magnetCharges;
   if (typeof p.doubleLootCharges === "number") state.doubleLootCharges = p.doubleLootCharges;
@@ -827,7 +847,9 @@ export function applyLoadedSave(p) {
   if (typeof p.soundFeedback === "boolean") state.soundFeedback = p.soundFeedback;
   if (typeof p.radiusMeters === "number") state.radiusMeters = p.radiusMeters;
   if (typeof p.logPoseMode === "string") state.logPoseMode = p.logPoseMode;
-  if (typeof p.weatherId === "string") state.weatherId = p.weatherId;
+  if (typeof p.weatherId === "string" && SEA_WEATHER_EVENTS.some(w => w.id === p.weatherId)) {
+    state.weatherId = p.weatherId;
+  }
   if (Array.isArray(p.customLandmarks)) state.customLandmarks = p.customLandmarks;
   if (Array.isArray(p.visitedPlaces)) state.visitedPlaces = p.visitedPlaces;
   if (Array.isArray(p.devilFruits)) state.devilFruits = p.devilFruits;

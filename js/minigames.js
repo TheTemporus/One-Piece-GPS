@@ -130,7 +130,7 @@ const MINIGAMES = {
         <div class="card-sub">${headerNote}</div>
         <div class="mg-box">
           <div style="font-size:13px;font-weight:700;">Elige tu movimiento para superar al rival</div>
-          <div class="card-sub">Ataque vence a Guardia · Guardia a Contraataque · Contraataque a Ataque</div>
+          <div class="card-sub">Ataque vence a Guardia · Guardia a Contraataque · Contraataque a Ataque (empate = ventaja de capitán)</div>
           <div class="duel-grid">
             <button class="duel-btn" data-move="attack"><span>🗡️</span><span>Ataque</span></button>
             <button class="duel-btn" data-move="guard"><span>🛡️</span><span>Guardia</span></button>
