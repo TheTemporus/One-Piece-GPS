@@ -1646,10 +1646,12 @@ function startTreasureChain(fromShop = false) {
   state.lastTreasureChainDay = getLocalDayKey();
   const totalSteps = 3;
   const rewardBonus = fromShop ? 140 : 120;
-  await spawnChainNextStep(state.lat, state.lon, 1, totalSteps, rewardBonus);
-  const firstNode = state.chests.find(c => c.id === state.activeChain?.chestId);
-  if (firstNode) map.panTo([firstNode.lat, firstNode.lon]);
-  saveProgress();
+  void (async () => {
+    await spawnChainNextStep(state.lat, state.lon, 1, totalSteps, rewardBonus);
+    const firstNode = state.chests.find(c => c.id === state.activeChain?.chestId);
+    if (firstNode) map.panTo([firstNode.lat, firstNode.lon]);
+    saveProgress();
+  })();
   return true;
 }
 
