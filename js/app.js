@@ -8,6 +8,7 @@ import {
 } from "./state.js";
 import {
   checkEasterEggs,
+  formatRemainingMs,
   getCurrentWeatherObj,
   playFeedback,
   setCurrentActiveTab,
@@ -44,6 +45,8 @@ import {
   renderMissionsSheet,
   renderShopSheet
 } from "./sheets.js";
+
+window.formatRemainingMs = formatRemainingMs;
 
 const ENEMY_PATROL_INTERVAL_MS = 4500;
 let compassTapCount = 0;
@@ -100,7 +103,7 @@ document.getElementById("respawnBtn")?.addEventListener("click", () => {
   state.lastDiceRollAt = now;
   syncDiceVisibility(now);
   saveProgress();
-  generateChests(8, false);
+  void generateChests(8, false);
   void maybeTriggerRandomBusterCall();
   triggerDenDenMushiFlash();
 });
@@ -134,7 +137,7 @@ setInterval(() => {
   if (state.autoRespawn) {
     const activeOpen = (state.chests || []).filter(c => !c.opened).length;
     if (activeOpen < 4) {
-      generateChests(5, true);
+      void generateChests(5, true);
     }
   }
 }, AUTO_SPAWN_INTERVAL_MS);
@@ -148,7 +151,7 @@ loadSave();
 applyPointerVisualStyle();
 renderTerritories();
 renderMemories();
-ensureSupplyPostsAround(state.lat, state.lon);
+void ensureSupplyPostsAround(state.lat, state.lon);
 renderDailyRoute();
 updateHud();
 checkEasterEggs("start");

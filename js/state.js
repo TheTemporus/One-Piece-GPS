@@ -509,6 +509,8 @@ export const state = {
   dailyStreak: 1,
   lastPlayDay: getLocalDayKey(),
   missionsDayKey: getLocalDayKey(),
+  sevenDayCycleStart: getLocalDayKey(),
+  sevenDayClaimedKeys: [],
   dailyBonusClaimedDay: null,
   missions: defaultMissions(getLocalDayKey()),
   territories: [],
@@ -848,10 +850,18 @@ export function getActivePointerStyle() {
 }
 
 export function getTerritoryReachBonus(lat = state.lat, lon = state.lon) {
-  const inside = (state.territories || []).some(
-    t => typeof t.lat === "number" && typeof t.lon === "number" &&
-         distanceMeters(lat, lon, t.lat, t.lon) <= (t.radius || getTerritoryRadiusForLevel(t.level || 1))
-  );
+  const R = 6371000;
+  const toRad = d => (d * Math.PI) / 180;
+  const inside = (state.territories || []).some(t => {
+    if (typeof t.lat !== "number" || typeof t.lon !== "number") return false;
+    const dLat = toRad(t.lat - lat);
+    const dLon = toRad(t.lon - lon);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat)) * Math.cos(toRad(t.lat)) * Math.sin(dLon / 2) ** 2;
+    const dist = 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return dist <= (t.radius || getTerritoryRadiusForLevel(t.level || 1));
+  });
   return inside ? 22 : 0;
 }
 
@@ -1015,6 +1025,7 @@ export function applyLoadedSave(p) {
   if (typeof p.equippedTitleId === "string") state.equippedTitleId = p.equippedTitleId;
   if (typeof p.pointerStyleId === "string") state.pointerStyleId = p.pointerStyleId;
   if (Array.isArray(p.unlockedPointerIds) && p.unlockedPointerIds.length) state.unlockedPointerIds = Array.from(new Set(["compass_gold", ...p.unlockedPointerIds]));
+  if (typeof p.lastEasterKey === "string" || p.lastEasterKey === null) state.lastEasterKey = p.lastEasterKey;
   if (typeof p.lastDiceRollAt === "number") state.lastDiceRollAt = p.lastDiceRollAt;
   if (typeof p.lastAmbushAt === "number") state.lastAmbushAt = p.lastAmbushAt;
   if (typeof p.ambushesWonCount === "number") state.ambushesWonCount = p.ambushesWonCount;

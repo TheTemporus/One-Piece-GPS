@@ -9,7 +9,6 @@ import {
   getTerritoryRadiusForLevel,
   getWantedTier,
   hasCrewPerk,
-  getRelicBonuses,
   saveProgress,
   state
 } from "./state.js";
@@ -20,10 +19,11 @@ import {
   resolvePlaceLabel
 } from "./geo.js";
 import {
+  closeSheet,
   formatRemainingMs,
   getBuffDetailText,
+  getCurrentActiveTab,
   getCurrentWeatherObj,
-  isSheetOpen,
   openSheet,
   playFeedback,
   registerUiCoreHooks,
@@ -31,8 +31,6 @@ import {
   setGpsWarning,
   showMapPointBuffsSheet,
   showToast,
-  showWantedAndProfileSheet,
-  syncDockActiveState,
   syncWeatherVisualEffects,
   updateGpsWarningBanner
 } from "./ui-core.js";
@@ -65,6 +63,13 @@ export function registerMapUiHooks(hooks = {}) {
   if (typeof hooks.onEnsureSupplyPostsAround === "function") onEnsureSupplyPostsAround = hooks.onEnsureSupplyPostsAround;
   if (typeof hooks.onGetSupplyRemainingMs === "function") onGetSupplyRemainingMs = hooks.onGetSupplyRemainingMs;
   if (typeof hooks.onGetTerritoryDisplayName === "function") onGetTerritoryDisplayName = hooks.onGetTerritoryDisplayName;
+}
+
+export function syncDockActiveState() {
+  const activeTab = getCurrentActiveTab();
+  document.querySelectorAll(".dock-btn").forEach(btn => {
+    btn.classList.toggle("active", Boolean(activeTab) && btn.dataset.tab === activeTab);
+  });
 }
 
 export function getShowMemoryPins() {
@@ -156,6 +161,20 @@ export function tryUnlockPointerFromTreasure(chest) {
   return "";
 }
 
+export const map = L.map("map", { zoomControl: false }).setView([state.lat, state.lon], 16);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19,
+  attribution: "&copy; OpenStreetMap"
+}).addTo(map);
+
+const playerIcon = L.divIcon({
+  className: "",
+  html: '<div class="player-marker"></div>',
+  iconSize: [24, 24],
+  iconAnchor: [12, 12]
+});
+export const playerMarker = L.marker([state.lat, state.lon], { icon: playerIcon, interactive: false }).addTo(map);
+
 export function applyPointerVisualStyle() {
   const st = getActivePointerStyle();
   const markerRoot = typeof playerMarker !== "undefined" && playerMarker ? playerMarker.getElement() : null;
@@ -172,20 +191,6 @@ export function applyPointerVisualStyle() {
     arrowEl.style.color = st.color;
   }
 }
-
-export const map = L.map("map", { zoomControl: false }).setView([state.lat, state.lon], 16);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 19,
-  attribution: "&copy; OpenStreetMap"
-}).addTo(map);
-
-const playerIcon = L.divIcon({
-  className: "",
-  html: '<div class="player-marker"></div>',
-  iconSize: [24, 24],
-  iconAnchor: [12, 12]
-});
-export const playerMarker = L.marker([state.lat, state.lon], { icon: playerIcon, interactive: false }).addTo(map);
 
 export const openRadiusCircle = L.circle([state.lat, state.lon], {
   radius: getActiveOpenRadius(),
@@ -934,6 +939,8 @@ export function startMapUiLoops() {
 }
 
 registerUiCoreHooks({
+  onSyncDockActiveState: syncDockActiveState,
+  onSyncMapFloatingButtons: syncMapFloatingButtons,
   onAfterSheetOpen: () => {
     syncDockActiveState();
     updateGpsWarningBanner();

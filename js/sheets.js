@@ -17,10 +17,12 @@ import {
   exportSaveData,
   getActiveOpenRadius,
   getActivePointerStyle,
+  getEndgameProgress,
   getLocalDayKey,
   getRelicBonuses,
   getSevenDayCycleInfo,
   getTerritoryRadiusForLevel,
+  pruneMemoriesSmart,
   rotateSeaWeatherIfNeeded,
   saveProgress,
   state,
@@ -138,7 +140,7 @@ function buildPlayerStatsBlockHtml() {
   `;
 }
 
-function renderMissionsSheet() {
+export function renderMissionsSheet() {
   syncDailyTracker();
   const cyc = getSevenDayCycleInfo();
   const todayKey = getLocalDayKey();
@@ -237,11 +239,18 @@ function renderMissionsSheet() {
       <button class="btn-gold" ${(!chainActive && !chainAvailableToday) ? "disabled" : ""} onclick="startTreasureChain(false)">${chainBtnText}</button>
     </div>
     <div class="card-sub" style="margin-top:0;margin-bottom:12px;">
-      Victorias: <strong>${state.enemiesWonCount}</strong> · Emboscadas ganadas: <strong>${state.ambushesWonCount || 0}</strong> · Racha: <strong>${state.streakCount}</strong> (Récord: <strong>${state.bestStreak || 0}</strong>) · Cadenas completadas: <strong>${state.chainsCompleted}</strong>
+      Victorias: <strong>${state.enemiesWonCount}</strong> · Emboscadas ganadas: <strong>${state.ambushesWonCount || 0}</strong> · Racha: <strong>${state.streakCount}</strong> (Récord: <strong>${state.bestStreak || 0}</strong>) · Cadenas completadas: <strong>${state.chainsCompleted || 0}</strong>
     </div>
-    ${rows}
+
+    <details class="accordion-box" open>
+      <summary>📜 Misiones Diarias (${state.missions.filter(m => m.claimed).length}/${state.missions.length})</summary>
+      <div class="accordion-body">
+        ${rows}
+      </div>
+    </details>
+
     <details class="accordion-box">
-      <summary>🏆 Objetivos Endgame (${claimedSet.size}/${ENDGAME_GOALS.length})</summary>
+      <summary>👑 Objetivos Endgame (${claimedSet.size}/${ENDGAME_GOALS.length})</summary>
       <div class="accordion-body">
         ${endgameRows}
       </div>
@@ -252,607 +261,631 @@ function renderMissionsSheet() {
 function renderInventorySheet() {
   syncDailyTracker();
   const today = getLocalDayKey();
-  const ownedCrew = state.collectedCrew || [];
-  const crewBonusPct = Math.min(20, ownedCrew.length * 2);
-
-  const consumableHtml = Object.values(ITEM_CATALOG).map(it => {
-    const qty = state.inventory[it.id] || 0;
-    const actionBtn = it.usable
-      ? `<button class="btn-secondary" ${qty <= 0 ? "disabled" : ""} onclick="useInventoryItem('${it.id}')">Usar</button>`
-      : `<span class="card-sub">Pasivo</span>`;
+  const invEntries = Object.entries(ITEM_CATALOG).map(([id, meta]) => {
+    const qty = state.inventory[id] || 0;
+    const actionBtn = meta.usable
+      ? `<button class="btn-gold" ${qty <= 0 ? "disabled" : ""} onclick="useInventoryItem('${id}')">Usar</button>`
+      : `<span class="badge badge-silver">Pasivo</span>`;
     return `
       <div class="card-row">
         <div>
-          <div class="card-title">${it.emoji} ${it.name} <span class="badge badge-silver">x${qty}</span></div>
-          <div class="card-sub">${it.desc}</div>
+          <div class="card-title">${meta.emoji} ${meta.name} (x${qty})</div>
+          <div class="card-sub">${meta.desc}</div>
         </div>
         ${actionBtn}
       </div>
     `;
   }).join("");
 
-  const dexHtml = CREW_DEX_POOL.map(entry => {
-    const found = ownedCrew.find(x => x.id === entry.id);
-    return `
-      <div class="card-row" style="opacity:${found ? "1" : "0.62"};">
-        <div>
-          <div class="card-title">${found ? entry.emoji : "❓"} ${found ? entry.name : "Emblema sin descubrir"} ${found?.shiny ? '<span class="badge badge-gold">✨ Despertar</span>' : ""}</div>
-          <div class="card-sub">${found ? `${entry.role} · ${entry.rarity} · <strong>${entry.perkText}</strong>` : `Pista: ${entry.role} (${entry.rarity}) · Ventaja: ${entry.perkText}`}</div>
-        </div>
-        <span class="badge ${found ? "badge-silver" : "badge-wood"}">${found ? "Activo" : "Pendiente"}</span>
-      </div>
-    `;
-  }).join("");
-
-  const relicBonusesSummary = getRelicBonuses();
-  const relicsHtml = RELIC_CATALOG.map(rc => {
-    const found = (state.relics || []).find(x => (typeof x === "string" ? x === rc.name : x.id === rc.id));
-    const cnt = found ? (typeof found === "object" ? (found.count || 1) : 1) : 0;
-    return `
-      <div class="card-row" style="opacity:${found ? "1" : "0.62"};">
-        <div>
-          <div class="card-title">${found ? rc.emoji : "❓"} ${rc.name} ${cnt > 1 ? `<span class="badge badge-silver">x${cnt}</span>` : ""}</div>
-          <div class="card-sub">${rc.rarity} · ${rc.sourceLabel} · <strong>${rc.perkText}</strong></div>
-        </div>
-        <span class="badge ${found ? "badge-gold" : "badge-wood"}">${found ? "En álbum" : "Pendiente"}</span>
-      </div>
-    `;
-  }).join("");
-
-  const titlesUnifiedHtml = UNIFIED_TITLES_AND_ACHIEVEMENTS.map(ut => {
-    const unlocked = ut.check(state);
-    const equipped = state.equippedTitleId === ut.id;
-    return `
-      <div class="card-row" style="opacity:${unlocked ? "1" : "0.65"};">
-        <div>
-          <div class="card-title">${unlocked ? "🏅" : "🔒"} "${ut.title}" <span class="badge badge-silver">${ut.achName}</span></div>
-          <div class="card-sub">${ut.desc} · <strong>${ut.perkText}</strong></div>
-        </div>
-        ${unlocked
-          ? `<button class="${equipped ? "btn-gold" : "btn-secondary"}" onclick="equipTitleById('${ut.id}')">${equipped ? "Equipado" : "Equipar"}</button>`
-          : `<span class="badge badge-wood">Bloqueado</span>`
-        }
-      </div>
-    `;
-  }).join("");
-
-  const fruitsHtml = DEVIL_FRUIT_CATALOG.map(df => {
-    const ownedDf = (state.devilFruits || []).find(x => x.id === df.id);
-    const srcNames = df.sources.map(s => ({ wood: "Madera", silver: "Plata", gold: "Oro", cursed: "Maldito", enemy: "Enemigo" }[s] || s)).join(", ");
-    return `
-      <div class="card-row" style="opacity:${ownedDf ? "1" : "0.62"};">
-        <div>
-          <div class="card-title">${ownedDf ? df.emoji : "❓"} ${ownedDf ? df.name : "Fruta por descubrir"} ${ownedDf?.awakened ? '<span class="badge badge-gold">✨ Despertada</span>' : (ownedDf ? `<span class="badge badge-silver">x${ownedDf.count || 1}</span>` : "")}</div>
-          <div class="card-sub">${df.rarity} · Sale en: <strong>${srcNames}</strong> · ${df.perk}</div>
-        </div>
-        <span class="badge ${ownedDf ? "badge-gold" : "badge-wood"}">${ownedDf ? "En álbum" : "Pendiente"}</span>
-      </div>
-    `;
-  }).join("");
-
-  const territoriesListHtml = (state.territories || []).length
-    ? state.territories.slice(0, 30).map(t => {
-        const upCost = (t.level || 1) * 140;
+  const terrList = state.territories || [];
+  const terrHtml = terrList.length
+    ? terrList.map(t => {
         const rad = t.radius || getTerritoryRadiusForLevel(t.level || 1);
-        const distMetersNow = (typeof t.lat === "number" && typeof t.lon === "number")
+        const dist = (typeof t.lat === "number" && typeof t.lon === "number")
           ? Math.round(distanceMeters(state.lat, state.lon, t.lat, t.lon))
-          : 999999;
-        const insideNow = distMetersNow <= rad;
-        const tributeClaimedToday = t.lastTributeDay === today;
-        const distKm = distMetersNow / 1000;
-        const locTxt = distKm >= 2 ? `A ${Math.round(distKm)} km · ${formatMemoryCoords(t.lat, t.lon)}` : `${distMetersNow} m · ${formatMemoryCoords(t.lat, t.lon)}`;
-        const dispName = getTerritoryDisplayName(t);
-        const invBadge = t.pendingInvestment ? ` · 📈 +${t.pendingInvestment} 💰 en cola` : "";
+          : null;
+        const inZone = typeof dist === "number" && dist <= rad;
+        const claimed = t.lastTributeDay === today;
+        const upgCost = (t.level || 1) * 140;
+        const invAmount = t.pendingInvestment || 0;
+        const displayLabel = getTerritoryDisplayName(t);
+        const safeId = String(t.id || "").replace(/'/g, "");
+        const escapedName = displayLabel.replace(/"/g, "&quot;");
         return `
-          <div class="card-row" style="flex-direction:column;align-items:stretch;">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+          <div class="card-row" style="flex-direction:column;align-items:stretch;gap:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
               <div>
-                <div class="card-title">🏴‍☠️ ${dispName} (Nv.${t.level || 1} · ${rad}m)</div>
-                <div class="card-sub">Tributo diario: +${t.income || 25} Berries · ${insideNow ? "✅ Dentro del área" : `⏳ Fuera (${locTxt})`}${invBadge}</div>
+                <div class="card-title">🏴‍☠️ ${displayLabel} <span class="badge badge-gold">Nv.${t.level || 1}</span> <span class="badge badge-silver">${rad} m</span></div>
+                <div class="card-sub">Tributo base: <strong>+${t.income || 25} 💰</strong> · Invertido: <strong>${invAmount} 💰</strong> (${invAmount > 0 ? `+${Math.round(invAmount * 1.4)} 💰 en próximo cobro` : "sin reinversión"}) · ${typeof dist === "number" ? `A ${dist} m (${inZone ? "✅ Dentro" : "⏳ Fuera"})` : "Sin GPS"}</div>
               </div>
-              <button class="icon-action-btn" onclick="focusTerritoryMarkerOnMap('${t.id}')">📍 Ver</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+                <button class="btn-secondary" onclick="focusTerritoryMarkerOnMap('${safeId}')">📍 Ver</button>
+                <button class="btn-gold" ${(!inZone || claimed) ? "disabled" : ""} onclick="collectTerritoryTribute('${safeId}')">${claimed ? "Cobrado" : "Cobrar"}</button>
+              </div>
             </div>
-            <div class="control-row" style="margin-top:8px;">
-              <input id="terrNameInput_${t.id}" type="text" value="${(t.customName || "").replace(/"/g, "&quot;")}" placeholder="Nombre propio del territorio..." style="flex:1;min-width:140px;background:rgba(2,6,23,0.85);border:1px solid var(--border-glass);border-radius:10px;color:var(--text);padding:6px 9px;font-size:11.5px;" />
-              <button class="btn-secondary" onclick="renameTerritory('${t.id}')">💾 Guardar</button>
-            </div>
-            <div class="control-row" style="margin-top:8px;">
-              <button class="btn-gold" ${(!insideNow || tributeClaimedToday) ? "disabled" : ""} onclick="collectTerritoryTribute('${t.id}')">${t.lastTributeDay === today ? "Tributo cobrado hoy" : (insideNow ? "Cobrar tributo" : "Entra en zona")}</button>
-              <button class="btn-secondary" ${state.berries < 25 ? "disabled" : ""} onclick="investInTerritoryTribute('${t.id}')">📈 Reinvertir (25💰)</button>
-              <button class="btn-secondary" ${state.berries < upCost ? "disabled" : ""} onclick="upgradeTerritory('${t.id}')">Subir (${upCost}💰)</button>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <input id="terrNameInput_${safeId}" type="text" value="${escapedName}" placeholder="Nombre personalizado..." style="flex:1;min-width:140px;padding:6px 9px;border-radius:8px;border:1px solid rgba(255,255,255,0.16);background:rgba(15,23,42,0.85);color:#f8fafc;font-size:12px;" />
+              <button class="btn-secondary" onclick="renameTerritory('${safeId}')">💾 Guardar</button>
+              <button class="btn-secondary" ${state.berries < upgCost ? "disabled" : ""} onclick="upgradeTerritory('${safeId}')">⬆️ Mejorar (${upgCost}💰)</button>
+              <button class="btn-secondary" ${state.berries < 25 ? "disabled" : ""} onclick="investInTerritoryTribute('${safeId}')">📈 Reinvertir 25💰</button>
             </div>
           </div>
         `;
       }).join("")
-    : `<p class="card-sub">Gana un combate contra un enemigo para conquistar tu primer territorio.</p>`;
+    : `<p class="card-sub">Aún no has conquistado territorios. Gana a enemigos en el mapa para reclamar zonas.</p>`;
+
+  const crewOwned = state.collectedCrew || [];
+  const crewHtml = CREW_DEX_POOL.map(c => {
+    const found = crewOwned.find(o => o.id === c.id);
+    return `
+      <div class="card-row">
+        <div>
+          <div class="card-title">${c.emoji} ${found && found.shiny ? "✨ " : ""}${c.name} <span class="badge badge-silver">${c.role}</span></div>
+          <div class="card-sub">${found ? `${c.perkText} · ${found.shiny ? "Despertado ✨" : "Reclutado"}` : `Bloqueado · ${c.perkText}`}</div>
+        </div>
+        <span class="badge ${found ? "badge-gold" : "badge-wood"}">${found ? (found.shiny ? "✨ Despertar" : "Obtenido") : "Por descubrir"}</span>
+      </div>
+    `;
+  }).join("");
+
+  const fruitBonuses = getDevilFruitBonuses();
+  const ownedFruitsMap = new Map((state.devilFruits || []).map(f => [f.id, f]));
+  const fruitsHtml = DEVIL_FRUIT_CATALOG.map(df => {
+    const owned = ownedFruitsMap.get(df.id);
+    const count = owned?.count || 0;
+    const awakened = Boolean(owned?.awakened);
+    return `
+      <div class="card-row">
+        <div>
+          <div class="card-title">${df.emoji} ${df.name} ${awakened ? '<span class="badge badge-gold">✨ DESPERTADA</span>' : (count > 0 ? `<span class="badge badge-silver">x${count}</span>` : "")}</div>
+          <div class="card-sub">${df.perk} · ${df.rarity}</div>
+        </div>
+        <span class="badge ${count > 0 ? "badge-gold" : "badge-wood"}">${awakened ? "Despertada" : (count > 0 ? `Obtenida (x${count})` : "Sin hallar")}</span>
+      </div>
+    `;
+  }).join("");
+
+  const ownedRelics = state.relics || [];
+  const relicBonuses = getRelicBonuses();
+  const relicsHtml = RELIC_CATALOG.map(rel => {
+    const found = ownedRelics.find(x => (typeof x === "string" ? x === rel.name : x.id === rel.id));
+    const count = typeof found === "object" && found?.count ? found.count : (found ? 1 : 0);
+    return `
+      <div class="card-row">
+        <div>
+          <div class="card-title">${rel.emoji} ${rel.name} ${count > 0 ? `<span class="badge badge-gold">x${count}</span>` : ""}</div>
+          <div class="card-sub">${rel.perkText} · ${rel.rarity} (${rel.sourceLabel})</div>
+        </div>
+        <span class="badge ${count > 0 ? "badge-gold" : "badge-wood"}">${count > 0 ? `Obtenida (x${count})` : "Por hallar"}</span>
+      </div>
+    `;
+  }).join("");
+
+  const unlockedTitleDefs = UNIFIED_TITLES_AND_ACHIEVEMENTS.filter(t => t.check(state));
+  const titlesHtml = UNIFIED_TITLES_AND_ACHIEVEMENTS.map(t => {
+    const unlocked = t.check(state);
+    const equipped = state.equippedTitleId === t.id;
+    return `
+      <div class="card-row">
+        <div>
+          <div class="card-title">🏅 "${t.title}" <span class="badge badge-silver">${t.achName}</span></div>
+          <div class="card-sub">${t.desc} · <strong>${t.perkText}</strong></div>
+        </div>
+        ${unlocked
+          ? `<button class="${equipped ? "btn-secondary" : "btn-gold"}" onclick="equipTitleById('${t.id}')">${equipped ? "Equipado" : "Equipar"}</button>`
+          : `<span class="badge badge-wood">Bloqueado</span>`}
+      </div>
+    `;
+  }).join("");
+
+  const allMemories = state.openedRecord || [];
+  const filteredMemories = getFilteredMemories();
+  const memFilterMode = getMemoryFilterMode();
+  const showMemPins = getShowMemoryPins();
+  const memHtml = filteredMemories.length
+    ? filteredMemories.slice(0, 35).map(item => {
+        const realIdx = allMemories.indexOf(item);
+        const whenStr = item.at
+          ? new Date(item.at).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+          : "";
+        const hasCoords = typeof item.lat === "number" && typeof item.lon === "number";
+        const placeText = getMemoryPlaceText(item);
+        const coordsText = formatMemoryCoords(item.lat, item.lon);
+        const isPinned = Boolean(item.pinned);
+        const isLandmark = Boolean(item.highlight || item.highlightName);
+        return `
+          <div class="card-row">
+            <div>
+              <div class="card-title">${isPinned ? "📌 " : (isLandmark ? "🏛️ " : "")}${item.title} <span class="badge badge-silver">${item.rarity || "Cofre"}</span></div>
+              <div class="card-sub">${whenStr}${isPinned ? " · Fijado 📌" : ""}${isLandmark ? " · Hito 🏛️" : ""}</div>
+              <div class="card-sub" style="color:#93c5fd;">📌 ${placeText}</div>
+              <div class="card-sub" style="color:#cbd5e1;">🌐 ${coordsText}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+              ${realIdx >= 0 ? `<button class="btn-secondary" onclick="togglePinMemory(${realIdx})">${isPinned ? "Desfijar" : "Fijar"}</button>` : ""}
+              ${hasCoords && realIdx >= 0 ? `<button class="btn-secondary" onclick="focusMemoryLocation(${realIdx})">📍 Ver</button>` : ""}
+            </div>
+          </div>
+        `;
+      }).join("")
+    : `<p class="card-sub">No hay recuerdos que coincidan con este filtro.</p>`;
 
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin: 0;">Equipo</h3>
+      <h3 style="margin: 0;">Equipo, Zonas y Recuerdos</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
     </div>
 
-    <div class="section-label">Territorios conquistados (${(state.territories || []).length})</div>
-    <div class="card-sub" style="margin-top:0;margin-bottom:8px;">Se conquistan ganando a enemigos. Estar dentro de tu zona te da +22 m de alcance y te permite cobrar su tributo 1 vez al día.</div>
-    ${territoriesListHtml}
-
-    <div class="section-label">Objetos y consumibles</div>
-    ${consumableHtml}
-
-    <details class="accordion-box">
-      <summary>⚓ Emblemas y Tripulación (${ownedCrew.length}/${CREW_DEX_POOL.length} · +${crewBonusPct}% botín)</summary>
+    <details class="accordion-box" open>
+      <summary>🎒 Mochila de Objetos (${Object.values(state.inventory || {}).reduce((a, b) => a + (b || 0), 0)})</summary>
       <div class="accordion-body">
-        ${dexHtml}
+        ${invEntries}
       </div>
     </details>
 
     <details class="accordion-box">
-      <summary>🍎 Colección de Frutas del Diablo (${(state.devilFruits || []).length}/${DEVIL_FRUIT_CATALOG.length})</summary>
+      <summary>🏴‍☠️ Territorios (${terrList.length}/${MAX_TERRITORIES})</summary>
+      <div class="accordion-body">
+        ${terrHtml}
+      </div>
+    </details>
+
+    <details class="accordion-box">
+      <summary>📖 Compendio de Tripulación (${crewOwned.length}/${CREW_DEX_POOL.length})</summary>
+      <div class="accordion-body">
+        ${crewHtml}
+      </div>
+    </details>
+
+    <details class="accordion-box">
+      <summary>🍎 Frutas del Diablo (${fruitBonuses.ownedCount}/${DEVIL_FRUIT_CATALOG.length} · +${fruitBonuses.lootBonusPct}% botín)</summary>
       <div class="accordion-body">
         ${fruitsHtml}
       </div>
     </details>
 
     <details class="accordion-box">
-      <summary>🏅 Títulos y Logros (${UNIFIED_TITLES_AND_ACHIEVEMENTS.filter(t => t.check(state)).length}/${UNIFIED_TITLES_AND_ACHIEVEMENTS.length})</summary>
-      <div class="accordion-body">
-        ${titlesUnifiedHtml}
-      </div>
-    </details>
-
-    <details class="accordion-box">
-      <summary>🏺 Álbum de Reliquias (${relicBonusesSummary.ownedCount}/${RELIC_CATALOG.length})</summary>
+      <summary>🏺 Reliquias (${relicBonuses.ownedCount}/${RELIC_CATALOG.length} · +${relicBonuses.lootBonusPct}% botín)</summary>
       <div class="accordion-body">
         ${relicsHtml}
       </div>
     </details>
 
     <details class="accordion-box">
-      <summary>🧭 Rumbo, Clima, Filtro y Recuerdos (${(state.openedRecord || []).length}/${MAX_MEMORY_BASE})</summary>
+      <summary>🏅 Títulos y Logros (${unlockedTitleDefs.length}/${UNIFIED_TITLES_AND_ACHIEVEMENTS.length})</summary>
       <div class="accordion-body">
-        <div class="section-label" style="margin-top:0;">Filtro de objetivos en el mapa</div>
-        <div class="control-row" style="margin-top:0;margin-bottom:10px;">
-          ${Object.entries(MAP_NODE_FILTERS).map(([k, label]) =>
-            `<button class="icon-action-btn ${state.nodeFilter === k ? "is-active" : ""}" onclick="setNodeFilter('${k}')">🎯 ${label}</button>`
-          ).join("")}
-        </div>
-        <div class="section-label">Rumbo del Log Pose y clima de ruta</div>
+        ${titlesHtml}
+      </div>
+    </details>
+
+    <details class="accordion-box">
+      <summary>🗺️ Recuerdos en el Mapa (${allMemories.length}/${MAX_MEMORY_BASE})</summary>
+      <div class="accordion-body">
         <div class="control-row" style="margin-top:0;margin-bottom:8px;">
-          ${Object.entries(LOGPOSE_MODES).map(([k, label]) =>
-            `<button class="icon-action-btn ${state.logPoseMode === k ? "is-active" : ""}" onclick="setLogPoseMode('${k}')">🧭 ${label}</button>`
-          ).join("")}
+          <button class="btn-secondary" onclick="toggleMemoryPinsOnMap()">${showMemPins ? "Ocultar chinchetas" : "Mostrar chinchetas"}</button>
+          <button class="${memFilterMode === "all" ? "btn-gold" : "btn-secondary"}" onclick="setMemoryFilterAndRefresh('all')">Todos (${allMemories.length})</button>
+          <button class="${memFilterMode === "pinned" ? "btn-gold" : "btn-secondary"}" onclick="setMemoryFilterAndRefresh('pinned')">Fijados 📌 (${allMemories.filter(x => x.pinned).length})</button>
+          <button class="${memFilterMode === "landmark" ? "btn-gold" : "btn-secondary"}" onclick="setMemoryFilterAndRefresh('landmark')">Hitos 🏛️ (${allMemories.filter(x => x.highlight || x.highlightName).length})</button>
         </div>
-        <div class="control-row" style="margin-top:0;margin-bottom:8px;">
-          <button class="icon-action-btn ${state.autoWeather ? "is-active" : ""}" onclick="toggleAutoWeather()">🌦️ Clima automático (15m): ${state.autoWeather ? "ON" : "OFF"}</button>
-        </div>
-        <div class="control-row" style="margin-top:0;margin-bottom:10px;">
-          ${SEA_WEATHER_EVENTS.map(w =>
-            `<button class="icon-action-btn ${state.weatherId === w.id ? "is-active" : ""}" onclick="setSeaWeather('${w.id}')">${w.emoji} ${w.name}</button>`
-          ).join("")}
-        </div>
-        <div class="section-label">Añadir monumento o punto clave aquí</div>
-        <div class="control-row" style="margin-top:0;margin-bottom:10px;">
-          <input id="customPoiNameInput" type="text" placeholder="Ej: Torre del Puerto, Mirador..." style="flex:1;min-width:160px;background:rgba(2,6,23,0.85);border:1px solid var(--border-glass);border-radius:11px;color:var(--text);padding:8px 10px;font-size:12px;" />
-          <button class="btn-gold" onclick="addCustomLandmarkHere()">Guardar punto</button>
-        </div>
-        <div class="section-label">Recuerdos en el mapa</div>
-        <div class="control-row" style="margin-top:0;margin-bottom:10px;">
-          <button class="icon-action-btn ${showMemoryPins ? "is-active" : ""}" onclick="toggleMemoryPins()">📌 Ver chinchetas: ${showMemoryPins ? "ON" : "OFF"}</button>
-          <button class="icon-action-btn ${memoryFilterMode === "all" ? "is-active" : ""}" onclick="setMemoryFilter('all')">Todos</button>
-          <button class="icon-action-btn ${memoryFilterMode === "pinned" ? "is-active" : ""}" onclick="setMemoryFilter('pinned')">📌 Fijados</button>
-          <button class="icon-action-btn ${memoryFilterMode === "landmark" ? "is-active" : ""}" onclick="setMemoryFilter('landmark')">🏛️ Monumentos</button>
-        </div>
-        ${getFilteredMemories().length
-          ? getFilteredMemories().slice(0, 35).map(item => {
-              const realIdx = (state.openedRecord || []).indexOf(item);
-              const d = item.at ? new Date(item.at).toLocaleDateString("es-ES") : "";
-              const hasLoc = typeof item.lat === "number" && typeof item.lon === "number";
-              const distKm = hasLoc ? distanceMeters(state.lat, state.lon, item.lat, item.lon) / 1000 : 0;
-              const distText = hasLoc && distKm >= 2 ? ` · A ${Math.round(distKm)} km` : "";
-              const placeText = getMemoryPlaceText(item);
-              const coordsText = formatMemoryCoords(item.lat, item.lon);
-              return `
-                <div class="card-row">
-                  <div>
-                    <div class="card-title">${item.pinned ? "📌 " : (item.highlight ? "🏛️ " : "")}${item.title}</div>
-                    <div class="card-sub">${item.rarity || "Encuentro"} · ${d}${distText}</div>
-                    <div class="card-sub" style="color:#93c5fd;">📌 ${placeText}</div>
-                    <div class="card-sub" style="color:#cbd5e1;font-size:11px;">🌐 ${coordsText}</div>
-                  </div>
-                  <div style="display:flex;gap:6px;align-items:center;">
-                    <button class="icon-action-btn ${item.pinned ? "is-active" : ""}" title="Fijar recuerdo" onclick="togglePinMemory(${realIdx})">${item.pinned ? "📌" : "📍"}</button>
-                    <button class="icon-action-btn" ${!hasLoc ? "disabled" : ""} onclick="focusMemoryLocation(${realIdx})">Ver en mapa</button>
-                  </div>
-                </div>
-              `;
-            }).join("")
-          : `<p class="card-sub">No hay recuerdos para este filtro todavía.</p>`
-        }
+        ${memHtml}
       </div>
     </details>
   `);
 }
 
-function renderShopSheet() {
-  const byCategory = (cat) => SHOP_ITEMS.filter(s => s.category === cat).map(entry => {
-    const maxed = entry.type === "loot_upgrade" && state.lootBonusPct >= 45;
-    const disabled = maxed || state.berries < entry.price;
-    const btnLabel = maxed ? "Máximo" : `${entry.price} 💰`;
+function renderShopSheet(activeCategory = "all") {
+  const categories = [
+    { id: "all", label: "Todo" },
+    { id: "consumable", label: "Objetos y Bufos" },
+    { id: "route", label: "Ruta y Faros" },
+    { id: "upgrade", label: "Mejoras" }
+  ];
+  const catButtons = categories.map(c =>
+    `<button class="${activeCategory === c.id ? "btn-gold" : "btn-secondary"}" onclick="renderShopSheet('${c.id}')">${c.label}</button>`
+  ).join("");
+
+  const filtered = activeCategory === "all"
+    ? SHOP_ITEMS
+    : SHOP_ITEMS.filter(s => s.category === activeCategory);
+
+  const itemsHtml = filtered.map(item => {
+    const isMaxLoot = item.type === "loot_upgrade" && state.lootBonusPct >= 45;
+    const canAfford = state.berries >= item.price && !isMaxLoot;
     return `
       <div class="card-row">
         <div>
-          <div class="card-title">${entry.emoji} ${entry.name}</div>
-          <div class="card-sub">${entry.desc}</div>
+          <div class="card-title">${item.emoji} ${item.name}</div>
+          <div class="card-sub">${item.desc}</div>
         </div>
-        <button class="btn-gold" ${disabled ? "disabled" : ""} onclick="buyShopEntry('${entry.id}')">${btnLabel}</button>
+        <button class="btn-gold" ${!canAfford ? "disabled" : ""} onclick="buyShopEntry('${item.id}')">${isMaxLoot ? "Máximo" : `${item.price} 💰`}</button>
       </div>
     `;
   }).join("");
 
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin: 0;">Tienda</h3>
+      <h3 style="margin: 0;">Tienda del Puerto · ${state.berries.toLocaleString("es-ES")} 💰</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
     </div>
-    <div class="card-sub" style="margin-top:0;margin-bottom:10px;">
-      Saldo actual: <strong>${state.berries.toLocaleString("es-ES")} 💰</strong> · Mejora de botín: <strong>+${state.lootBonusPct}%</strong>
+    <div class="control-row" style="margin-top:0;margin-bottom:10px;">
+      ${catButtons}
     </div>
-
-    <div class="section-label">Consumibles y bufos</div>
-    ${byCategory("consumable")}
-
-    <div class="section-label">Rutas y cofres</div>
-    ${byCategory("route")}
-
-    <div class="section-label">Mejoras permanentes y tripulación</div>
-    ${byCategory("upgrade")}
+    ${itemsHtml}
   `);
 }
 
 function renderConfigSheet() {
-  const activePointer = getActivePointerStyle();
-  const pointerGridHtml = GPS_POINTER_STYLES.map(ps => {
+  const poseOptions = Object.entries(LOGPOSE_MODES)
+    .map(([k, v]) => `<option value="${k}" ${state.logPoseMode === k ? "selected" : ""}>${v}</option>`)
+    .join("");
+  const filterOptions = Object.entries(MAP_NODE_FILTERS)
+    .map(([k, v]) => `<option value="${k}" ${state.nodeFilter === k ? "selected" : ""}>${v}</option>`)
+    .join("");
+  const weatherOptions = SEA_WEATHER_EVENTS
+    .map(w => `<option value="${w.id}" ${state.weatherId === w.id ? "selected" : ""}>${w.emoji} ${w.name}</option>`)
+    .join("");
+  const curWeather = getCurrentWeatherObj();
+
+  const pointerCardsHtml = GPS_POINTER_STYLES.map(ps => {
     const unlocked = isPointerUnlocked(ps.id);
-    const active = ps.id === activePointer.id;
+    const active = state.pointerStyleId === ps.id;
+    const safeId = String(ps.id).replace(/'/g, "");
     return `
-      <button class="icon-action-btn ${active ? "is-active" : ""}" style="opacity:${unlocked ? "1" : "0.62"};" onclick="setGpsPointerStyle('${ps.id}')">
-        ${unlocked ? ps.emoji : "🔒"} ${ps.name}
-      </button>
+      <div class="card-row" style="border-color:${active ? "rgba(251,191,36,0.85)" : "rgba(255,255,255,0.08)"};background:${active ? "rgba(251,191,36,0.12)" : "rgba(255,255,255,0.03)"};">
+        <div>
+          <div class="card-title" style="display:flex;align-items:center;gap:8px;">
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:${ps.color};color:#0b1120;font-size:13px;box-shadow:${ps.glow};border:1.5px solid ${ps.ringColor || "#fff"};">${ps.emoji}</span>
+            <span>${ps.name}</span>
+            <span class="badge badge-silver">${ps.rarity}</span>
+          </div>
+          <div class="card-sub">${ps.desc}${!unlocked ? ` · Hallazgo en tesoros (${Math.round((ps.dropChance || 0.15) * 100)}% base)` : ""}</div>
+        </div>
+        ${unlocked
+          ? `<button class="${active ? "btn-secondary" : "btn-gold"}" onclick="setGpsPointerStyle('${safeId}')">${active ? "Activo" : "Usar"}</button>`
+          : `<span class="badge badge-wood">🔒 En cofres</span>`}
+      </div>
     `;
   }).join("");
 
+  const customPoints = state.customLandmarks || [];
+  const customPointsHtml = customPoints.length
+    ? customPoints.map((cp, idx) => `
+        <div class="card-row">
+          <div>
+            <div class="card-title">🏛️ ${cp.name || "Hito marcado"}</div>
+            <div class="card-sub">🌐 ${Number(cp.lat).toFixed(5)}, ${Number(cp.lon).toFixed(5)}</div>
+          </div>
+          <button class="btn-secondary" onclick="removeCustomLandmark(${idx})">Borrar</button>
+        </div>
+      `).join("")
+    : `<p class="card-sub">Sin hitos personalizados guardados todavía.</p>`;
+
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin: 0;">Ajustes</h3>
+      <h3 style="margin: 0;">Ajustes del Log Pose</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
     </div>
-    <label class="toggle-line">
-      <span>Ajustar encuentros a calles/caminos (OSM)</span>
-      <input type="checkbox" id="optSnapOsm" ${state.snapToOsm ? "checked" : ""} />
-    </label>
-    <label class="toggle-line">
-      <span>Filtrar lecturas GPS imprecisas</span>
-      <input type="checkbox" id="optFilterGps" ${state.filterPoorGps ? "checked" : ""} />
-    </label>
-    <label class="toggle-line">
-      <span>Movimiento suave del marcador</span>
-      <input type="checkbox" id="optSmoothMarker" ${state.smoothMarker ? "checked" : ""} />
-    </label>
-    <label class="toggle-line">
-      <span>Centrar cámara automáticamente al moverte</span>
-      <input type="checkbox" id="optFollowCam" ${state.followCamera ? "checked" : ""} />
-    </label>
-    <label class="toggle-line">
-      <span>Auto-generar encuentros cada 5 min</span>
-      <input type="checkbox" id="optAutoRespawn" ${state.autoRespawn ? "checked" : ""} />
-    </label>
-    <label class="toggle-line">
-      <span>Mostrar trazo de ruta diaria en mapa</span>
-      <input type="checkbox" id="optShowRoute" ${state.showDailyRoute ? "checked" : ""} />
-    </label>
-    <label class="toggle-line">
-      <span>Sonido y vibración al abrir/acercarte</span>
-      <input type="checkbox" id="optSound" ${state.soundFeedback ? "checked" : ""} />
-    </label>
 
-    <div class="section-label">Puntero GPS en el mapa (${(state.unlockedPointerIds || ["compass_gold"]).length}/${GPS_POINTER_STYLES.length} desbloqueados)</div>
-    <div class="card-sub" style="margin-top:0;margin-bottom:8px;">
-      Actual: <strong>${activePointer.emoji} ${activePointer.name}</strong> (${activePointer.rarity}) — ${activePointer.desc} · <em>Los demás se consiguen encontrando tesoros en el mapa.</em>
-    </div>
     <div class="control-row" style="margin-top:0;margin-bottom:10px;">
-      ${pointerGridHtml}
-    </div>
-
-    <div class="section-label">Radio de radar y pantalla</div>
-    <div class="control-row" style="margin-top:0;">
-      <button class="btn-secondary" onclick="setRadarRadius(400)">400 m</button>
-      <button class="btn-secondary" onclick="setRadarRadius(650)">650 m</button>
-      <button class="btn-secondary" onclick="setRadarRadius(1000)">1000 m</button>
       <button class="btn-secondary" onclick="toggleFullscreenMode()">⛶ Pantalla completa</button>
     </div>
 
-    <div class="section-label">Copia de seguridad (JSON)</div>
-    <div class="control-row" style="margin-top:0;">
-      <button class="btn-secondary" onclick="downloadSaveJsonFile()">⬇️ Descargar JSON</button>
-      <button class="btn-secondary" onclick="triggerImportJsonFile()">⬆️ Subir JSON</button>
-      <button class="btn-secondary" onclick="exportSaveToBox()">Ver JSON</button>
-      <button class="btn-secondary" onclick="importSaveFromBox()">Importar texto</button>
-      <button class="btn-secondary" style="border-color:rgba(239,68,68,0.45);color:#fca5a5;" onclick="resetAllSave()">Reiniciar partida</button>
+    <div class="card-row" style="border-color:rgba(125,211,252,0.35);background:rgba(15,23,42,0.75);">
+      <div>
+        <div class="card-title">🌦️ Clima marítimo actual: ${curWeather.emoji} ${curWeather.name}</div>
+        <div class="card-sub">${curWeather.desc} · Cambia automáticamente cada 15 min si tienes clima automático activado.</div>
+      </div>
+      <button class="btn-secondary" onclick="cycleSeaWeatherNow()">Cambiar clima</button>
     </div>
-    <textarea id="saveJsonBox" class="json-box" placeholder="Aquí aparece tu partida en JSON o pega aquí un JSON para importar..."></textarea>
+
+    <div class="cfg-grid">
+      <div class="cfg-item">
+        <label for="cfgLogPose">Modo del Log Pose</label>
+        <select id="cfgLogPose">${poseOptions}</select>
+      </div>
+      <div class="cfg-item">
+        <label for="cfgNodeFilter">Filtro en el mapa</label>
+        <select id="cfgNodeFilter">${filterOptions}</select>
+      </div>
+      <div class="cfg-item">
+        <label for="cfgWeather">Clima del mar</label>
+        <select id="cfgWeather">${weatherOptions}</select>
+      </div>
+      <div class="cfg-item">
+        <label for="cfgRadius">Radio de generación (m)</label>
+        <input id="cfgRadius" type="number" min="200" max="2500" step="50" value="${state.radiusMeters}" />
+      </div>
+      <div class="cfg-item">
+        <label for="cfgPoorAcc">Umbral GPS impreciso (m)</label>
+        <input id="cfgPoorAcc" type="number" min="20" max="300" step="5" value="${state.maxPoorAccuracyMeters}" />
+      </div>
+      <div class="cfg-item">
+        <label for="cfgSnapOsm">Ajustar a calles/caminos OSM</label>
+        <select id="cfgSnapOsm">
+          <option value="1" ${state.snapToOsm ? "selected" : ""}>Activado</option>
+          <option value="0" ${!state.snapToOsm ? "selected" : ""}>Desactivado</option>
+        </select>
+      </div>
+      <div class="cfg-item">
+        <label for="cfgFilterGps">Filtrar saltos GPS malos</label>
+        <select id="cfgFilterGps">
+          <option value="1" ${state.filterPoorGps ? "selected" : ""}>Activado</option>
+          <option value="0" ${!state.filterPoorGps ? "selected" : ""}>Desactivado</option>
+        </select>
+      </div>
+      <div class="cfg-item">
+        <label for="cfgSmooth">Suavizado de posición</label>
+        <select id="cfgSmooth">
+          <option value="1" ${state.smoothMarker ? "selected" : ""}>Activado</option>
+          <option value="0" ${!state.smoothMarker ? "selected" : ""}>Desactivado</option>
+        </select>
+      </div>
+      <div class="cfg-item">
+        <label for="cfgFollow">Seguir cámara con GPS</label>
+        <select id="cfgFollow">
+          <option value="1" ${state.followCamera ? "selected" : ""}>Activado</option>
+          <option value="0" ${!state.followCamera ? "selected" : ""}>Desactivado</option>
+        </select>
+      </div>
+      <div class="cfg-item">
+        <label for="cfgDailyRoute">Ruta recorrida del día</label>
+        <select id="cfgDailyRoute">
+          <option value="1" ${state.showDailyRoute ? "selected" : ""}>Visible en mapa</option>
+          <option value="0" ${!state.showDailyRoute ? "selected" : ""}>Oculta</option>
+        </select>
+      </div>
+      <div class="cfg-item">
+        <label for="cfgAutoRespawn">Auto-reposición (5 min)</label>
+        <select id="cfgAutoRespawn">
+          <option value="1" ${state.autoRespawn ? "selected" : ""}>Activado</option>
+          <option value="0" ${!state.autoRespawn ? "selected" : ""}>Desactivado</option>
+        </select>
+      </div>
+      <div class="cfg-item">
+        <label for="cfgAutoWeather">Clima automático (15 min)</label>
+        <select id="cfgAutoWeather">
+          <option value="1" ${state.autoWeather ? "selected" : ""}>Activado</option>
+          <option value="0" ${!state.autoWeather ? "selected" : ""}>Desactivado</option>
+        </select>
+      </div>
+      <div class="cfg-item">
+        <label for="cfgSound">Sonido y vibración</label>
+        <select id="cfgSound">
+          <option value="1" ${state.soundFeedback ? "selected" : ""}>Activado</option>
+          <option value="0" ${!state.soundFeedback ? "selected" : ""}>Desactivado</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="control-row">
+      <button class="btn-gold" onclick="saveConfigFromSheet()">Guardar ajustes</button>
+    </div>
+
+    <details class="accordion-box">
+      <summary>🎯 Punteros GPS (${(state.unlockedPointerIds || ["compass_gold"]).length}/${GPS_POINTER_STYLES.length} · Activo: ${getActivePointerStyle().name})</summary>
+      <div class="accordion-body">
+        ${pointerCardsHtml}
+      </div>
+    </details>
+
+    <details class="accordion-box">
+      <summary>🏛️ Hitos personalizados de zona (${customPoints.length})</summary>
+      <div class="accordion-body">
+        <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
+          <input id="customLandmarkName" type="text" placeholder="Ej. Mirador del Puerto, Plaza Mayor..." style="flex:1;min-width:160px;padding:7px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.16);background:rgba(15,23,42,0.85);color:#f8fafc;font-size:12px;" />
+          <button class="btn-gold" onclick="addCustomLandmarkHere()">📌 Marcar aquí</button>
+        </div>
+        ${customPointsHtml}
+      </div>
+    </details>
+
+    <div class="section-label">Partida y copia de seguridad</div>
+    <div class="control-row">
+      <button class="btn-secondary" onclick="exportSaveJson()">Exportar JSON</button>
+      <button class="btn-secondary" onclick="importSaveJson()">Importar JSON</button>
+      <button class="btn-danger" onclick="resetProgress()">Reiniciar partida</button>
+    </div>
+    <textarea id="saveTransferBox" class="io-box" placeholder="Aquí aparece tu partida exportada o pega un JSON para importar..."></textarea>
   `);
-
-  document.getElementById("optSnapOsm").onchange = e => {
-    state.snapToOsm = e.target.checked;
-    saveProgress();
-  };
-  document.getElementById("optFilterGps").onchange = e => {
-    state.filterPoorGps = e.target.checked;
-    saveProgress();
-  };
-  document.getElementById("optSmoothMarker").onchange = e => {
-    state.smoothMarker = e.target.checked;
-    saveProgress();
-  };
-  document.getElementById("optFollowCam").onchange = e => {
-    state.followCamera = e.target.checked;
-    saveProgress();
-  };
-  document.getElementById("optAutoRespawn").onchange = e => {
-    state.autoRespawn = e.target.checked;
-    saveProgress();
-  };
-  document.getElementById("optShowRoute").onchange = e => {
-    state.showDailyRoute = e.target.checked;
-    renderDailyRoute();
-    saveProgress();
-  };
-  document.getElementById("optSound").onchange = e => {
-    state.soundFeedback = e.target.checked;
-    saveProgress();
-  };
 }
 
-function downloadSaveJsonFile() {
-  const payload = JSON.stringify(exportSaveData(), null, 2);
-  const blob = new Blob([payload], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `grand-line-go-save-${getLocalDayKey()}.json`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast("⬇️ Archivo JSON de partida descargado");
+function setGpsPointerStyle(styleId) {
+  if (!isPointerUnlocked(styleId)) {
+    showToast("🔒 Aún no has desbloqueado este puntero en tesoros");
+    return;
+  }
+  state.pointerStyleId = styleId;
+  applyPointerVisualStyle();
+  saveProgress();
+  updateHud();
+  renderConfigSheet();
+  const st = getActivePointerStyle();
+  showToast(`🎯 Puntero GPS equipado: ${st.emoji} ${st.name}`);
 }
 
-function triggerImportJsonFile() {
-  const input = document.getElementById("importJsonFileInput");
-  if (!input) return;
-  input.value = "";
-  input.click();
-}
-
-document.getElementById("importJsonFileInput")?.addEventListener("change", e => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = ev => {
-    try {
-      const parsed = JSON.parse(String(ev.target?.result || ""));
-      if (!applyLoadedSave(parsed)) {
-        showToast("JSON inválido");
-        return;
+function addCustomLandmarkHere() {
+  const input = document.getElementById("customLandmarkName");
+  const name = (input?.value || "").trim();
+  if (!name) {
+    showToast("Escribe un nombre para el hito");
+    return;
+  }
+  if (!Array.isArray(state.customLandmarks)) state.customLandmarks = [];
+  state.customLandmarks.unshift({
+    id: `lm_${Date.now()}`,
+    name,
+    lat: state.lat,
+    lon: state.lon,
+    createdAt: Date.now()
+  });
+  state.customLandmarks = state.customLandmarks.slice(0, 60);
+  if (Array.isArray(state.openedRecord)) {
+    state.openedRecord = pruneMemoriesSmart(state.openedRecord.map(item => {
+      if (typeof item.lat === "number" && typeof item.lon === "number" && distanceMeters(item.lat, item.lon, state.lat, state.lon) <= 180) {
+        return {
+          ...item,
+          pinned: true,
+          highlight: true,
+          highlightName: name,
+          placeName: `${name} (${Math.round(distanceMeters(item.lat, item.lon, state.lat, state.lon))} m)`
+        };
       }
-      saveProgress();
-      openRadiusCircle.setRadius(getActiveOpenRadius());
-      applyPositionToMap(state.lat, state.lon, state.accuracy);
-      applyPointerVisualStyle();
-      renderChests();
-      renderTerritories();
-      renderMemories();
-      renderSupplyPosts();
-      renderDailyRoute();
-      updateHud();
-      renderConfigSheet();
-      showToast("⬆️ Partida importada desde archivo JSON");
-    } catch (_) {
-      showToast("No se pudo leer el archivo JSON");
-    }
-  };
-  reader.readAsText(file);
-});
+      return item;
+    }));
+  }
+  saveProgress();
+  renderMemories();
+  renderConfigSheet();
+  showToast(`🏛️ Hito guardado: ${name}`);
+}
 
-window.setNodeFilter = filterKey => {
-  if (!MAP_NODE_FILTERS[filterKey]) return;
-  state.nodeFilter = filterKey;
-  state.selectedChestId = null;
+function removeCustomLandmark(idx) {
+  if (!Array.isArray(state.customLandmarks) || !state.customLandmarks[idx]) return;
+  const removed = state.customLandmarks[idx];
+  state.customLandmarks.splice(idx, 1);
+  if (Array.isArray(state.openedRecord)) {
+    state.openedRecord = pruneMemoriesSmart(state.openedRecord.map(item => {
+      if (item.highlightName === removed.name) {
+        return { ...item, highlight: false, highlightName: null, placeName: null };
+      }
+      return item;
+    }));
+  }
+  saveProgress();
+  renderMemories();
+  renderConfigSheet();
+  showToast("Hito eliminado");
+}
+
+function toggleMemoryPinsOnMap() {
+  setShowMemoryPins(!getShowMemoryPins());
+  renderMemories();
+  renderInventorySheet();
+  showToast(getShowMemoryPins() ? "Chinchetas de recuerdos visibles en el mapa" : "Chinchetas de recuerdos ocultas");
+}
+
+function setMemoryFilterAndRefresh(mode) {
+  setMemoryFilterMode(mode);
+  renderMemories();
+  renderInventorySheet();
+}
+
+function cycleSeaWeatherNow() {
+  rotateSeaWeatherIfNeeded(Date.now(), true);
+  saveProgress();
+  updateHud();
+  renderConfigSheet();
+  const w = getCurrentWeatherObj();
+  showToast(`🌦️ Nuevo clima: ${w.emoji} ${w.name}`);
+}
+
+function saveConfigFromSheet() {
+  const prevRadius = state.radiusMeters;
+  state.logPoseMode = document.getElementById("cfgLogPose").value;
+  state.nodeFilter = document.getElementById("cfgNodeFilter").value;
+  const nextWeather = document.getElementById("cfgWeather").value;
+  if (nextWeather !== state.weatherId) {
+    state.weatherId = nextWeather;
+    state.lastWeatherChangeAt = Date.now();
+  }
+  state.radiusMeters = Math.max(200, Math.min(2500, Number(document.getElementById("cfgRadius").value) || 650));
+  state.maxPoorAccuracyMeters = Math.max(20, Math.min(300, Number(document.getElementById("cfgPoorAcc").value) || 75));
+  state.snapToOsm = document.getElementById("cfgSnapOsm").value === "1";
+  state.filterPoorGps = document.getElementById("cfgFilterGps").value === "1";
+  state.smoothMarker = document.getElementById("cfgSmooth").value === "1";
+  state.followCamera = document.getElementById("cfgFollow").value === "1";
+  state.showDailyRoute = document.getElementById("cfgDailyRoute").value === "1";
+  state.autoRespawn = document.getElementById("cfgAutoRespawn").value === "1";
+  state.autoWeather = document.getElementById("cfgAutoWeather").value === "1";
+  state.soundFeedback = document.getElementById("cfgSound").value === "1";
+
+  openRadiusCircle.setRadius(getActiveOpenRadius());
   saveProgress();
   renderChests();
+  renderDailyRoute();
   updateHud();
-  renderInventorySheet();
-  showToast(`Filtro: ${MAP_NODE_FILTERS[filterKey]}`);
-};
-
-window.setLogPoseMode = mode => {
-  if (!LOGPOSE_MODES[mode]) return;
-  state.logPoseMode = mode;
-  state.selectedChestId = null;
-  saveProgress();
-  updateHud();
-  renderInventorySheet();
-  showToast(`Log Pose: ${LOGPOSE_MODES[mode]}`);
-};
-
-window.toggleAutoWeather = () => {
-  state.autoWeather = !state.autoWeather;
-  if (state.autoWeather) rotateSeaWeatherIfNeeded(Date.now(), false);
-  saveProgress();
-  updateHud();
-  renderInventorySheet();
-  showToast(`Clima automático (cada 15m): ${state.autoWeather ? "ON" : "OFF"}`);
-};
-
-window.setSeaWeather = weatherId => {
-  if (!SEA_WEATHER_EVENTS.some(w => w.id === weatherId)) return;
-  state.weatherId = weatherId;
-  state.autoWeather = false;
-  state.lastWeatherChangeAt = Date.now();
-  saveProgress();
-  updateHud();
-  renderInventorySheet();
-  const wObj = getCurrentWeatherObj();
-  showToast(`${wObj.emoji} Clima: ${wObj.name}`);
-};
-
-window.toggleMemoryPins = () => {
-  showMemoryPins = !showMemoryPins;
-  renderMemories();
-  renderInventorySheet();
-  showToast(showMemoryPins ? "Chinchetas visibles" : "Chinchetas ocultas");
-};
-
-window.setMemoryFilter = mode => {
-  memoryFilterMode = mode;
-  renderMemories();
-  renderInventorySheet();
-};
-
-window.addCustomLandmarkHere = () => {
-  const inp = document.getElementById("customPoiNameInput");
-  const name = (inp?.value || "").trim();
-  if (!name) {
-    showToast("Escribe un nombre para el punto clave");
-    return;
+  closeSheet();
+  showToast("Ajustes guardados");
+  if (Math.abs(state.radiusMeters - prevRadius) >= 100) {
+    void generateChests(8, false);
   }
-  const lat = state.lat;
-  const lon = state.lon;
-  if (!Array.isArray(state.customLandmarks)) state.customLandmarks = [];
-  state.customLandmarks.unshift({ name, lat, lon, createdAt: Date.now() });
-  const nowTs = Date.now();
-  const memItem = {
-    title: `🏛️ ${name}`,
-    rarity: "Monumento / Punto clave",
-    at: nowTs,
-    lat,
-    lon,
-    placeName: name,
-    pinned: true,
-    highlight: true,
-    highlightName: name
-  };
-  state.openedRecord = pruneMemoriesSmart([memItem, ...(state.openedRecord || [])]);
-  saveProgress();
-  renderMemories();
-  renderInventorySheet();
-  showToast(`🏛️ Punto clave guardado: ${name}`);
-};
+}
 
-window.setRadarRadius = r => {
-  state.radiusMeters = r;
-  saveProgress();
-  generateChests(8, false);
-  showToast(`Radio de radar: ${r} m`);
-};
-
-window.exportSaveToBox = () => {
-  const box = document.getElementById("saveJsonBox");
+function exportSaveJson() {
+  const box = document.getElementById("saveTransferBox");
   if (!box) return;
   box.value = JSON.stringify(exportSaveData(), null, 2);
-  showToast("Partida exportada a JSON");
-};
+  box.focus();
+  box.select();
+  showToast("Partida exportada en el cuadro de texto");
+}
 
-window.importSaveFromBox = () => {
-  const box = document.getElementById("saveJsonBox");
-  if (!box || !box.value.trim()) {
-    showToast("Pega un JSON válido primero");
-    return;
-  }
+function importSaveJson() {
+  const box = document.getElementById("saveTransferBox");
+  if (!box) return;
   try {
     const parsed = JSON.parse(box.value.trim());
     if (!applyLoadedSave(parsed)) {
-      showToast("JSON inválido");
+      showToast("JSON de partida no válido");
       return;
     }
     saveProgress();
-    openRadiusCircle.setRadius(getActiveOpenRadius());
-    applyPositionToMap(state.lat, state.lon, state.accuracy);
-    applyPointerVisualStyle();
     renderChests();
     renderTerritories();
     renderMemories();
     renderSupplyPosts();
     renderDailyRoute();
+    applyPointerVisualStyle();
     updateHud();
-    renderConfigSheet();
     showToast("Partida importada correctamente");
   } catch (_) {
-    showToast("Error al leer el JSON");
+    showToast("No se pudo leer el JSON (revisa el formato)");
   }
-};
+}
 
-window.resetAllSave = () => {
+function resetProgress() {
   localStorage.removeItem(STORAGE_KEY);
   location.reload();
-};
-
-window.closeSheet = closeSheet;
-
-window.cancelMinigame = cancelMinigame;
-
-window.claimSevenDayReward = claimSevenDayReward;
-
-window.claimMission = claimMission;
-
-window.claimEndgameGoal = claimEndgameGoal;
-
-window.startTreasureChain = startTreasureChain;
-
-window.useInventoryItem = useInventoryItem;
-
-window.buyShopEntry = buyShopEntry;
-
-window.upgradeTerritory = upgradeTerritory;
-
-window.investInTerritoryTribute = investInTerritoryTribute;
-
-window.collectTerritoryTribute = collectTerritoryTribute;
-
-window.renameTerritory = renameTerritory;
-
-window.focusTerritoryMarkerOnMap = focusTerritoryMarkerOnMap;
-
-window.lowerWantedProfile = lowerWantedProfile;
-
-window.togglePinMemory = togglePinMemory;
-
-window.focusMemoryLocation = focusMemoryLocation;
-
-window.openSupplyPostModal = openSupplyPostModal;
-
-window.spinSupplyPost = spinSupplyPost;
-
-window.equipTitleById = equipTitleById;
-
-window.setGpsPointerStyle = setGpsPointerStyle;
-
-window.toggleFullscreenMode = toggleFullscreenMode;
-
-window.downloadSaveJsonFile = downloadSaveJsonFile;
-
-window.triggerImportJsonFile = triggerImportJsonFile;
-
-window.launchEncounterMinigame = launchEncounterMinigame;
-
-window.collectTreasureFromLocalRadar = collectTreasureFromLocalRadar;
-
-window.selectRadarTarget = selectRadarTarget;
-
-window.selectRadarStop = selectRadarStop;
+}
 
 registerEncounterSheetHooks({
   onRenderMissionsSheet: renderMissionsSheet,
   onRenderInventorySheet: renderInventorySheet,
   onRenderShopSheet: renderShopSheet
 });
+
+window.cancelMinigame = cancelMinigame;
+window.closeSheet = closeSheet;
+window.claimMission = claimMission;
+window.claimEndgameGoal = claimEndgameGoal;
+window.claimSevenDayReward = claimSevenDayReward;
+window.startTreasureChain = startTreasureChain;
+window.useInventoryItem = useInventoryItem;
+window.buyShopEntry = buyShopEntry;
+window.renderShopSheet = renderShopSheet;
+window.saveConfigFromSheet = saveConfigFromSheet;
+window.exportSaveJson = exportSaveJson;
+window.importSaveJson = importSaveJson;
+window.resetProgress = resetProgress;
+window.collectTerritoryTribute = collectTerritoryTribute;
+window.upgradeTerritory = upgradeTerritory;
+window.investInTerritoryTribute = investInTerritoryTribute;
+window.renameTerritory = renameTerritory;
+window.focusTerritoryMarkerOnMap = focusTerritoryMarkerOnMap;
+window.togglePinMemory = togglePinMemory;
+window.focusMemoryLocation = focusMemoryLocation;
+window.toggleMemoryPinsOnMap = toggleMemoryPinsOnMap;
+window.setMemoryFilterAndRefresh = setMemoryFilterAndRefresh;
+window.addCustomLandmarkHere = addCustomLandmarkHere;
+window.removeCustomLandmark = removeCustomLandmark;
+window.cycleSeaWeatherNow = cycleSeaWeatherNow;
+window.setGpsPointerStyle = setGpsPointerStyle;
+window.equipTitleById = equipTitleById;
+window.toggleFullscreenMode = toggleFullscreenMode;
+window.openSupplyPostModal = openSupplyPostModal;
+window.spinSupplyPost = spinSupplyPost;
+window.selectRadarTarget = selectRadarTarget;
+window.selectRadarStop = selectRadarStop;
+window.collectTreasureFromLocalRadar = collectTreasureFromLocalRadar;
+window.launchEncounterMinigame = launchEncounterMinigame;
+window.lowerWantedProfile = lowerWantedProfile;

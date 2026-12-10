@@ -30,6 +30,9 @@ export function randomPointAround(lat, lon, minM, maxM) {
 }
 
 export async function fetchOsmCandidates(lat, lon, radius) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return [];
+  }
   const query = `
     [out:json][timeout:8];
     (

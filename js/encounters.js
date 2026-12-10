@@ -6,7 +6,6 @@ import {
   ENDGAME_GOALS,
   ENEMY_TEMPLATES,
   FLASH_BOUNTY_TEMPLATES,
-  ITEM_CATALOG,
   MAX_ACTIVE_NODES,
   MAX_TERRITORIES,
   RELIC_CATALOG,
@@ -21,6 +20,7 @@ import {
   getLocalDayKey,
   getLowerProfileCost,
   getRelicBonuses,
+  getSevenDayCycleInfo,
   getTerritoryRadiusForLevel,
   getWantedTier,
   hasCrewPerk,
@@ -97,7 +97,9 @@ export function getDiceRemainingMs(nowTs = Date.now()) {
     state.lastDiceRollAt = 0;
     return 0;
   }
-  return Math.max(0, DICE_COOLDOWN_MS - elapsed);
+  const relicReductionMs = (getRelicBonuses().diceSecReduction || 0) * 1000;
+  const effectiveCooldown = Math.max(15000, DICE_COOLDOWN_MS - relicReductionMs);
+  return Math.max(0, effectiveCooldown - elapsed);
 }
 
 export function clearPokestopTimer() {
@@ -118,12 +120,8 @@ export function cancelMinigame() {
 // ==========================================
 // 1B. FILTRO ANTI-MAR (OVERPASS + OSM) Y PATRULLA DE ENEMIGOS
 // ==========================================
-const ENEMY_PATROL_INTERVAL_MS = 4500;
-
 const WATER_CHECK_RADIUS_M = 28;
-
 const OVERPASS_TIMEOUT_MS = 2200;
-
 const waterCheckCache = new Map();
 
 function offsetLatLonMeters(lat, lon, distMeters, bearingDeg) {
@@ -148,6 +146,9 @@ function offsetLatLonMeters(lat, lon, distMeters, bearingDeg) {
 }
 
 async function hasWaterNearPointOverpass(lat, lon, radiusM = WATER_CHECK_RADIUS_M) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return false;
+  }
   const key = `${lat.toFixed(4)}_${lon.toFixed(4)}_${radiusM}`;
   if (waterCheckCache.has(key)) {
     const cached = waterCheckCache.get(key);
@@ -202,7 +203,6 @@ async function pickLandPointAround(centerLat, centerLon, minR = 65, maxR = 260, 
     }
   }
 
-  // Priorizamos candidatos de calles/caminos de OSM dentro del rango
   const roadCandidates = pool.filter(pt => {
     const d = distanceMeters(centerLat, centerLon, pt.lat, pt.lon);
     return d >= Math.min(25, minR * 0.5) && d <= maxR;
@@ -215,7 +215,6 @@ async function pickLandPointAround(centerLat, centerLon, minR = 65, maxR = 260, 
     }
   }
 
-  // Probamos puntos aleatorios comprobando que no haya agua cerca en Overpass
   let fallbackPt = randomPointAround(centerLat, centerLon, minR, maxR);
   for (let attempt = 0; attempt < 4; attempt++) {
     const candidate = randomPointAround(centerLat, centerLon, minR, maxR);
@@ -227,7 +226,7 @@ async function pickLandPointAround(centerLat, centerLon, minR = 65, maxR = 260, 
   return fallbackPt;
 }
 
-function stepEnemiesPatrol() {
+export function stepEnemiesPatrol() {
   if (!Array.isArray(state.chests) || !state.chests.length) return;
   const maxLeashRadius = Math.max((state.radiusMeters || 650) + 140, 720);
   let movedAny = false;
@@ -237,11 +236,10 @@ function stepEnemiesPatrol() {
     const isEnemy = node.rarity?.kind === "enemy" || Boolean(node.isAmbush);
     if (!isEnemy) continue;
 
-    const stepMeters = 8 + Math.random() * 10; // ~8 a 18 metros
+    const stepMeters = 8 + Math.random() * 10;
     const randomBearing = Math.random() * 360;
     let nextPt = offsetLatLonMeters(node.lat, node.lon, stepMeters, randomBearing);
 
-    // Mantiene un margen razonable alrededor de tu posición para no perderse lejos
     const distFromPlayer = distanceMeters(state.lat, state.lon, nextPt.lat, nextPt.lon);
     if (distFromPlayer > maxLeashRadius) {
       const bearingBackToPlayer = bearingDegrees(node.lat, node.lon, state.lat, state.lon);
@@ -283,17 +281,17 @@ async function triggerBusterCall() {
   showToast("🚨 ¡BUSTER CALL ALEATORIO! ¡2 patrullas extra con botín x1.25 durante 4 min!");
 }
 
-function maybeTriggerRandomBusterCall() {
+export function maybeTriggerRandomBusterCall() {
   const now = Date.now();
   if (state.busterCallUntil && now < state.busterCallUntil) return;
   if (now - lastRandomBusterCallAt < BUSTER_CALL_COOLDOWN_MS) return;
   if (Math.random() < 0.16) {
     lastRandomBusterCallAt = now;
-    triggerBusterCall();
+    void triggerBusterCall();
   }
 }
 
-function triggerDenDenMushiFlash() {
+export function triggerDenDenMushiFlash() {
   if (state.flashBounty && Date.now() < state.flashBounty.expiresAt && !state.flashBounty.completed) {
     return;
   }
@@ -348,12 +346,12 @@ function tryCollectDevilFruit(chest) {
   return ` · 🍎 +1 ${picked.name} (x${existing.count})`;
 }
 
-function getSupplyRemainingMs(post) {
+export function getSupplyRemainingMs(post) {
   if (!post || !post.lastSpinAt) return 0;
   return Math.max(0, SUPPLY_COOLDOWN_MS - (Date.now() - post.lastSpinAt));
 }
 
-async function ensureSupplyPostsAround(lat, lon) {
+export async function ensureSupplyPostsAround(lat, lon) {
   const existing = state.supplyPosts || [];
   const nearbyCount = existing.filter(p => distanceMeters(lat, lon, p.lat, p.lon) < 950).length;
   if (nearbyCount >= 3) {
@@ -426,7 +424,7 @@ function getStopEggBonus(post) {
   return null;
 }
 
-function spinSupplyPost(postId) {
+export function spinSupplyPost(postId) {
   const post = (state.supplyPosts || []).find(p => p.id === postId);
   if (!post) return;
   const dist = distanceMeters(state.lat, state.lon, post.lat, post.lon);
@@ -523,7 +521,7 @@ function spinSupplyPost(postId) {
   }, 1150);
 }
 
-function openSupplyPostModal(postId) {
+export function openSupplyPostModal(postId) {
   const post = (state.supplyPosts || []).find(p => p.id === postId);
   if (!post) return;
   clearPokestopTimer();
@@ -590,7 +588,7 @@ function tryCatchCrewMember(chest) {
   return "";
 }
 
-function claimSevenDayReward(dayKey) {
+export function claimSevenDayReward(dayKey) {
   syncDailyTracker();
   const cyc = getSevenDayCycleInfo();
   const targetDay = cyc.days.find(d => d.dayKey === dayKey);
@@ -609,22 +607,11 @@ function claimSevenDayReward(dayKey) {
   playFeedback("open");
   saveProgress();
   updateHud();
-  renderMissionsSheet();
+  onRenderMissionsSheet();
   showToast(`📅 ¡Día ${targetDay.dayNum}/7 reclamado! +${targetDay.reward} Berries`);
 }
 
-function togglePinMemory(idx) {
-  const list = state.openedRecord || [];
-  if (!list[idx]) return;
-  list[idx].pinned = !list[idx].pinned;
-  state.openedRecord = pruneMemoriesSmart(list);
-  saveProgress();
-  renderMemories();
-  renderInventorySheet();
-  showToast(list[idx].pinned ? "📌 Recuerdo fijado (protegido)" : "Recuerdo desfijado");
-}
-
-function getTerritoryDisplayName(t) {
+export function getTerritoryDisplayName(t) {
   return (t?.customName && t.customName.trim()) ? t.customName.trim() : (t?.name || "Territorio");
 }
 
@@ -663,7 +650,7 @@ function claimTerritoryForEnemyChest(chest) {
   }
 }
 
-function renameTerritory(terrId) {
+export function renameTerritory(terrId) {
   const t = (state.territories || []).find(x => x.id === terrId);
   if (!t) return;
   const input = document.getElementById(`terrNameInput_${terrId}`);
@@ -672,11 +659,11 @@ function renameTerritory(terrId) {
   saveProgress();
   renderTerritories();
   updateHud();
-  renderInventorySheet();
+  onRenderInventorySheet();
   showToast(val ? `✏️ Nombre guardado: ${val}` : "✏️ Nombre personalizado restablecido");
 }
 
-function upgradeTerritory(terrId) {
+export function upgradeTerritory(terrId) {
   const list = state.territories || [];
   const t = list.find(x => x.id === terrId);
   if (!t) return;
@@ -693,11 +680,11 @@ function upgradeTerritory(terrId) {
   saveProgress();
   renderTerritories();
   updateHud();
-  renderInventorySheet();
+  onRenderInventorySheet();
   showToast(`🏴‍☠️ ${getTerritoryDisplayName(t)} subió a Nv.${t.level} (${t.radius}m · +${t.income} Berries tributo)`);
 }
 
-function investInTerritoryTribute(terrId) {
+export function investInTerritoryTribute(terrId) {
   const t = (state.territories || []).find(x => x.id === terrId);
   if (!t) return;
   const stake = 25;
@@ -712,7 +699,7 @@ function investInTerritoryTribute(terrId) {
     playFeedback("trap");
     saveProgress();
     updateHud();
-    renderInventorySheet();
+    onRenderInventorySheet();
     showToast(`🏴‍☠️ ¡Asalto pirata en ${getTerritoryDisplayName(t)}! Perdiste los ${stake} 💰 invertidos`);
     return;
   }
@@ -721,11 +708,11 @@ function investInTerritoryTribute(terrId) {
   playFeedback("open");
   saveProgress();
   updateHud();
-  renderInventorySheet();
+  onRenderInventorySheet();
   showToast(`📈 Reinversión exitosa en ${getTerritoryDisplayName(t)} (+10 💰 tributo base y +${stake} 💰 en próximo cobro)`);
 }
 
-function collectTerritoryTribute(terrId) {
+export function collectTerritoryTribute(terrId) {
   syncDailyTracker();
   const today = getLocalDayKey();
   const t = (state.territories || []).find(x => x.id === terrId);
@@ -756,7 +743,7 @@ function collectTerritoryTribute(terrId) {
   playFeedback("open");
   saveProgress();
   updateHud();
-  renderInventorySheet();
+  onRenderInventorySheet();
   showToast(`🏴‍☠️ Tributo de ${getTerritoryDisplayName(t)}: +${total} Berries`);
 }
 
@@ -835,13 +822,13 @@ async function spawnChainNextStep(fromLat, fromLon, nextStep, totalSteps, reward
   showToast(`🗺️ Cadena (${nextStep}/${totalSteps}): ${state.activeChain.clue}`);
 }
 
-function canStartDailyTreasureChain() {
+export function canStartDailyTreasureChain() {
   syncDailyTracker();
   const today = getLocalDayKey();
   return state.lastTreasureChainDay !== today;
 }
 
-function startTreasureChain(fromShop = false) {
+export function startTreasureChain(fromShop = false) {
   if (state.activeChain && state.chests.some(c => c.id === state.activeChain.chestId && !c.opened)) {
     state.selectedChestId = state.activeChain.chestId;
     const target = state.chests.find(c => c.id === state.activeChain.chestId);
@@ -866,7 +853,7 @@ function startTreasureChain(fromShop = false) {
   return true;
 }
 
-function lowerWantedProfile() {
+export function lowerWantedProfile() {
   if (state.wantedScore <= 0) {
     showToast("Ya tienes perfil bajo en el radar");
     return;
@@ -884,7 +871,7 @@ function lowerWantedProfile() {
   showToast(`🕶️ Perfil rebajado (-${cost} Berries). Nuevo nivel: ${getWantedTier().title}`);
 }
 
-async function generateChests(count = 8, appendMode = false) {
+export async function generateChests(count = 8, appendMode = false) {
   const names = [
     "Arrecife Perdido", "Caleta del Vigía", "Cueva del Trueno",
     "Islote de Sal", "Ensenada Pirata", "Roca del Capitán",
@@ -982,7 +969,7 @@ function updateMissionProgress(rarityId, won, isEnemy) {
   }
 }
 
-function claimEndgameGoal(goalId) {
+export function claimEndgameGoal(goalId) {
   const goal = ENDGAME_GOALS.find(g => g.id === goalId);
   if (!goal) return;
   if (!Array.isArray(state.claimedEndgameIds)) state.claimedEndgameIds = [];
@@ -1000,11 +987,11 @@ function claimEndgameGoal(goalId) {
   playFeedback("open");
   saveProgress();
   updateHud();
-  renderMissionsSheet();
+  onRenderMissionsSheet();
   showToast(`🏆 ¡Objetivo endgame reclamado! +${goal.rewardBerries} Berries`);
 }
 
-function claimMission(missionId) {
+export function claimMission(missionId) {
   const m = state.missions.find(x => x.id === missionId);
   if (!m || m.claimed || m.progress < m.target) return;
   m.claimed = true;
@@ -1012,11 +999,11 @@ function claimMission(missionId) {
   playFeedback("open");
   saveProgress();
   updateHud();
-  renderMissionsSheet();
+  onRenderMissionsSheet();
   showToast(`¡Recompensa cobrada: +${m.rewardBerries} Berries!`);
 }
 
-function finalizeEncounter(chest, won, reasonText = "") {
+export function finalizeEncounter(chest, won, reasonText = "") {
   if (!chest || chest.opened) return;
   closeSheet();
   syncDailyTracker();
@@ -1212,7 +1199,7 @@ function finalizeEncounter(chest, won, reasonText = "") {
   showToast(`+${reward} Berries${tagBits ? ` (${tagBits})` : ""}${crewMsg}${fruitMsg}${pointerMsg}${flashMsg}${buggyQuip}${extraMsg}${chainMsg}`);
 }
 
-function launchEncounterMinigame(chestId, stakeAmount = 0) {
+export function launchEncounterMinigame(chestId, stakeAmount = 0) {
   const chest = state.chests.find(c => c.id === chestId);
   if (!chest || chest.opened) return;
   const cleanStake = Math.max(0, Math.min(state.berries, Math.round(stakeAmount || 0)));
@@ -1222,7 +1209,7 @@ function launchEncounterMinigame(chestId, stakeAmount = 0) {
   startRandomMinigame(chest, { openSheet, closeSheet, finalizeEncounter, showToast });
 }
 
-function openChest(chestId) {
+export function openChest(chestId) {
   const chest = state.chests.find(c => c.id === chestId);
   if (!chest || chest.opened) return;
   const openRadius = getActiveOpenRadius();
@@ -1257,7 +1244,7 @@ function openChest(chestId) {
   launchEncounterMinigame(chest.id, 0);
 }
 
-function useInventoryItem(itemId) {
+export function useInventoryItem(itemId) {
   if ((state.inventory[itemId] || 0) <= 0) {
     showToast("No tienes unidades de este objeto");
     return;
@@ -1292,7 +1279,7 @@ function useInventoryItem(itemId) {
   } else if (itemId === "frenzy_lure") {
     state.inventory.frenzy_lure = Math.max(0, (state.inventory.frenzy_lure || 0) - 1);
     state.frenzyCharges = (state.frenzyCharges || 0) + 2;
-    generateChests(4, true);
+    void generateChests(4, true);
     saveProgress();
     updateHud();
     closeSheet();
@@ -1300,7 +1287,7 @@ function useInventoryItem(itemId) {
   }
 }
 
-function buyShopEntry(entryId) {
+export function buyShopEntry(entryId) {
   const entry = SHOP_ITEMS.find(s => s.id === entryId);
   if (!entry) return;
   if (state.berries < entry.price) {
@@ -1313,14 +1300,14 @@ function buyShopEntry(entryId) {
     state.inventory[entry.itemId] = (state.inventory[entry.itemId] || 0) + 1;
     saveProgress();
     updateHud();
-    renderShopSheet();
+    onRenderShopSheet();
     showToast(`Comprado: ${entry.name}`);
   } else if (entry.type === "gold_chest") {
     state.berries -= entry.price;
     saveProgress();
     updateHud();
     closeSheet();
-    spawnGoldChestNearby();
+    void spawnGoldChestNearby();
     showToast("¡Ha aparecido un Cofre de Oro cerca!");
   } else if (entry.type === "reset_post") {
     const posts = state.supplyPosts || [];
@@ -1338,7 +1325,7 @@ function buyShopEntry(entryId) {
     saveProgress();
     updateHud();
     renderSupplyPosts();
-    renderShopSheet();
+    onRenderShopSheet();
     showToast(`⚓ Faro listo: ${cooling[0].p.name}`);
   } else if (entry.type === "crew_box") {
     state.berries -= entry.price;
@@ -1351,14 +1338,14 @@ function buyShopEntry(entryId) {
       playFeedback("open");
       saveProgress();
       updateHud();
-      renderShopSheet();
+      onRenderShopSheet();
       showToast(`🎁 ¡Nuevo emblema: ${shiny ? "✨ " : ""}${pick.name}!`);
     } else {
       state.berries += 120;
       playFeedback("open");
       saveProgress();
       updateHud();
-      renderShopSheet();
+      onRenderShopSheet();
       showToast("🎁 Ya tienes los 10 emblemas: reembolso de +120 Berries");
     }
   } else if (entry.type === "loot_upgrade") {
@@ -1370,12 +1357,12 @@ function buyShopEntry(entryId) {
     state.lootBonusPct += 15;
     saveProgress();
     updateHud();
-    renderShopSheet();
+    onRenderShopSheet();
     showToast(`¡Botín mejorado! (+${state.lootBonusPct}% Berries)`);
   }
 }
 
-function getFilteredChests() {
+export function getFilteredChests() {
   const openChests = (state.chests || []).filter(c => !c.opened);
   if (state.nodeFilter === "chests") return openChests.filter(c => !c.chainMeta && c.rarity.kind !== "enemy");
   if (state.nodeFilter === "enemies") return openChests.filter(c => !c.chainMeta && c.rarity.kind === "enemy");

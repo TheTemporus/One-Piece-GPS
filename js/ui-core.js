@@ -1,9 +1,4 @@
 import {
-  DEVIL_FRUIT_CATALOG,
-  FUNNY_ACHIEVEMENTS,
-  RELIC_CATALOG,
-  SEA_WEATHER_EVENTS,
-  UNIFIED_TITLES_AND_ACHIEVEMENTS,
   getActiveOpenRadius,
   getDevilFruitBonuses,
   getEquippedTitleObj,
@@ -14,7 +9,10 @@ import {
   getWantedTier,
   hasCrewPerk,
   saveProgress,
-  state
+  SEA_WEATHER_EVENTS,
+  state,
+  UNIFIED_TITLES_AND_ACHIEVEMENTS,
+  FUNNY_ACHIEVEMENTS
 } from "./state.js";
 
 let currentActiveTab = null;
@@ -24,6 +22,8 @@ let onAfterSheetOpen = null;
 let onAfterSheetClose = null;
 let onBeforeCancelMinigame = null;
 let onWeatherVisualSync = null;
+let onSyncDockActiveState = null;
+let onSyncMapFloatingButtons = null;
 let onTerritoryReachBonus = () => 0;
 let onResolvePlaceLabel = null;
 let onDistanceMeters = null;
@@ -38,6 +38,8 @@ export function registerUiCoreHooks(hooks = {}) {
   if (typeof hooks.onAfterSheetClose === "function") onAfterSheetClose = hooks.onAfterSheetClose;
   if (typeof hooks.onBeforeCancelMinigame === "function") onBeforeCancelMinigame = hooks.onBeforeCancelMinigame;
   if (typeof hooks.onWeatherVisualSync === "function") onWeatherVisualSync = hooks.onWeatherVisualSync;
+  if (typeof hooks.onSyncDockActiveState === "function") onSyncDockActiveState = hooks.onSyncDockActiveState;
+  if (typeof hooks.onSyncMapFloatingButtons === "function") onSyncMapFloatingButtons = hooks.onSyncMapFloatingButtons;
   if (typeof hooks.onTerritoryReachBonus === "function") onTerritoryReachBonus = hooks.onTerritoryReachBonus;
   if (typeof hooks.onResolvePlaceLabel === "function") onResolvePlaceLabel = hooks.onResolvePlaceLabel;
   if (typeof hooks.onDistanceMeters === "function") onDistanceMeters = hooks.onDistanceMeters;
@@ -70,6 +72,10 @@ export function isSheetOpen() {
 }
 
 export function syncDockActiveState() {
+  if (onSyncDockActiveState) {
+    onSyncDockActiveState();
+    return;
+  }
   document.querySelectorAll(".dock-btn").forEach(btn => {
     btn.classList.toggle("active", Boolean(currentActiveTab) && btn.dataset.tab === currentActiveTab);
   });
@@ -282,7 +288,7 @@ export function showMapPointBuffsSheet(lat, lon) {
 // ==========================================
 // 2. GESTIÓN DEL PINCHO / AVISO GPS Y MARCADORES
 // ==========================================
-function updateGpsWarningBanner() {
+export function updateGpsWarningBanner() {
   const banner = document.getElementById("gpsWarningBanner");
   const textEl = document.getElementById("gpsWarningText");
   if (!banner || !textEl) return;
@@ -302,7 +308,7 @@ function updateGpsWarningBanner() {
   }
 }
 
-function setGpsWarning(msg = "") {
+export function setGpsWarning(msg = "") {
   const nextMsg = String(msg || "").trim();
   if (state.gpsWarningText === nextMsg) {
     updateGpsWarningBanner();
@@ -312,24 +318,7 @@ function setGpsWarning(msg = "") {
   updateGpsWarningBanner();
 }
 
-function applyPointerVisualStyle() {
-  const st = getActivePointerStyle();
-  const markerRoot = typeof playerMarker !== "undefined" && playerMarker ? playerMarker.getElement() : null;
-  const el = markerRoot?.querySelector(".player-marker");
-  if (el) {
-    el.style.setProperty("--pointer-color", st.color);
-    el.style.setProperty("--pointer-glow", st.glow);
-    el.style.setProperty("--pointer-ring", st.ringColor || "#ffffff");
-    el.className = `player-marker shape-${st.shape || "circle"}`;
-    el.innerHTML = `<span>${st.emoji}</span>`;
-  }
-  const arrowEl = document.getElementById("compassArrow");
-  if (arrowEl) {
-    arrowEl.style.color = st.color;
-  }
-}
-
-function unlockFunnyAchievement(achId) {
+export function unlockFunnyAchievement(achId) {
   if (!Array.isArray(state.unlockedFunnyIds)) state.unlockedFunnyIds = [];
   if (state.unlockedFunnyIds.includes(achId)) return;
   const def = FUNNY_ACHIEVEMENTS.find(a => a.id === achId);
@@ -343,7 +332,7 @@ function unlockFunnyAchievement(achId) {
   showToast(`🤪 ¡Logro y título desbloqueados: ${def.title}!`);
 }
 
-function checkEasterEggs(contextEvent = "tick") {
+export function checkEasterEggs(contextEvent = "tick") {
   const now = new Date();
   const hour = now.getHours();
   if (state.berries === 56 && state.lastEasterKey !== "berries_56") {
@@ -358,15 +347,7 @@ function checkEasterEggs(contextEvent = "tick") {
   }
 }
 
-function cancelMinigame() {
-  clearActiveMinigame();
-  clearPokestopTimer();
-  state.allInStake = 0;
-  closeSheet();
-  showToast("Encuentro aplazado (sigue en el mapa)");
-}
-
-function playFeedback(type = "ping") {
+export function playFeedback(type = "ping") {
   if (!state.soundFeedback) return;
   try {
     if ("vibrate" in navigator) {
@@ -419,7 +400,7 @@ function playFeedback(type = "ping") {
   } catch (_) {}
 }
 
-function showToast(msg) {
+export function showToast(msg) {
   const el = document.getElementById("toast");
   if (!el) return;
   el.textContent = msg;
@@ -428,37 +409,50 @@ function showToast(msg) {
   showToast._t = setTimeout(() => el.classList.remove("show"), 3200);
 }
 
-function formatRemainingMs(ms) {
-  const sec = Math.max(0, Math.ceil(ms / 1000));
-  const min = Math.floor(sec / 60);
-  const remSec = sec % 60;
-  return `${min}:${String(remSec).padStart(2, "0")}`;
-}
-
 const modalBackdrop = document.getElementById("modalBackdrop");
-
 const sheetContent = document.getElementById("sheetContent");
 
-function openSheet(html) {
-  if (!sheetContent || !modalBackdrop) return;
-  sheetContent.innerHTML = html;
-  modalBackdrop.classList.add("open");
-  syncDockActiveState();
-  updateGpsWarningBanner();
-  syncMapFloatingButtons();
-}
-
-function closeSheet() {
-  clearPokestopTimer();
-  if (modalBackdrop) modalBackdrop.classList.remove("open");
-  if (!currentActiveTab || currentActiveTab === "chests") {
-    currentActiveTab = null;
+export function openSheet(html) {
+  const backdropEl = document.getElementById("modalBackdrop") || modalBackdrop;
+  const contentEl = document.getElementById("sheetContent") || sheetContent;
+  if (!contentEl || !backdropEl) return;
+  contentEl.innerHTML = html;
+  backdropEl.classList.add("open");
+  if (onAfterSheetOpen) {
+    onAfterSheetOpen();
+    return;
   }
   syncDockActiveState();
   updateGpsWarningBanner();
-  syncMapFloatingButtons();
+  if (onSyncMapFloatingButtons) onSyncMapFloatingButtons();
+}
+
+export function closeSheet() {
+  if (onBeforeCancelMinigame) {
+    try {
+      onBeforeCancelMinigame();
+    } catch (_) {}
+  }
+  const backdropEl = document.getElementById("modalBackdrop") || modalBackdrop;
+  if (backdropEl) backdropEl.classList.remove("open");
+  if (!currentActiveTab || currentActiveTab === "chests") {
+    currentActiveTab = null;
+  }
+  if (onAfterSheetClose) {
+    onAfterSheetClose();
+    return;
+  }
+  syncDockActiveState();
+  updateGpsWarningBanner();
+  if (onSyncMapFloatingButtons) onSyncMapFloatingButtons();
 }
 
 modalBackdrop?.addEventListener("click", e => {
-  if (e.target === modalBackdrop) cancelMinigame();
+  if (e.target === modalBackdrop) {
+    if (typeof window.cancelMinigame === "function") {
+      window.cancelMinigame();
+    } else {
+      closeSheet();
+    }
+  }
 });
