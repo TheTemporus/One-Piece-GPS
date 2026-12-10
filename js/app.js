@@ -937,6 +937,7 @@ function claimMission(missionId) {
 
 function finalizeEncounter(chest, won, reasonText = "") {
   if (!chest || chest.opened) return;
+  closeSheet();
   syncDailyTracker();
   const isEnemy = chest.rarity.kind === "enemy" || Boolean(chest.isAmbush);
   const wanted = getWantedTier();
@@ -1438,9 +1439,9 @@ function updateHud() {
   const dist = distanceMeters(state.lat, state.lon, target.lat, target.lon);
   const brg = bearingDegrees(state.lat, state.lon, target.lat, target.lon);
 
-  let arrowDeg = brg - 90;
+  let arrowDeg = brg - 180;
   if (state.compassActive && typeof state.deviceHeading === "number") {
-    arrowDeg = ((brg - state.deviceHeading + 360) % 360) - 90;
+    arrowDeg = ((brg - state.deviceHeading + 360) % 360) - 180;
     document.getElementById("headingModeLabel").textContent = "Brújula real";
   } else {
     document.getElementById("headingModeLabel").textContent = "Rumbo mapa";

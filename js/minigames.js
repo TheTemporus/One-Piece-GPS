@@ -673,6 +673,7 @@ export function startRandomMinigame(chest, { openSheet, closeSheet, finalizeEnco
 
   const finish = (won, reasonText = "") => {
     clearActiveMinigame();
+    closeSheet();
     finalizeEncounter(chest, won, reasonText);
   };
 
