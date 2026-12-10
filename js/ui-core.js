@@ -156,6 +156,12 @@ export function getCurrentWeatherObj() {
 export function syncWeatherVisualEffects() {
   const weather = getCurrentWeatherObj();
   document.body.dataset.weather = weather.id;
+  Array.from(document.body.classList).forEach(cls => {
+    if (cls.startsWith("weather-")) document.body.classList.remove(cls);
+  });
+  if (weather && weather.id) {
+    document.body.classList.add(`weather-${weather.id}`);
+  }
   onWeatherVisualSync(weather);
 }
 
