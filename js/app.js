@@ -95,24 +95,26 @@ function syncDockActiveState() {
 function syncMapFloatingButtons(nowTs = Date.now()) {
   const respawnBtn = document.getElementById("respawnBtn");
   const centerBtn = document.getElementById("centerBtn");
-  const hideByTab =
-    currentActiveTab === "quests" ||
-    currentActiveTab === "bag" ||
-    currentActiveTab === "shop" ||
-    currentActiveTab === "config";
-  const hideForOverlay = hideByTab || isSheetOpen();
 
   if (centerBtn) {
-    centerBtn.classList.toggle("is-hidden", hideForOverlay);
+    centerBtn.classList.remove("is-hidden");
+    centerBtn.style.display = "";
+    centerBtn.style.visibility = "visible";
+    centerBtn.style.opacity = "1";
   }
 
   if (!respawnBtn) return;
   const remainingMs = getDiceRemainingMs(nowTs);
   const onCooldown = remainingMs > 0;
 
-  respawnBtn.classList.toggle("is-hidden", hideForOverlay);
+  // Cuando el dado está en cooldown no debe mostrarse
+  const shouldHideDice = onCooldown;
+  respawnBtn.classList.toggle("is-hidden", shouldHideDice);
   respawnBtn.classList.toggle("is-cooldown", onCooldown);
-  respawnBtn.disabled = false; // Nunca bloquear el clic en silencio para poder mostrar el contador exacto
+  respawnBtn.style.display = shouldHideDice ? "none" : "";
+  respawnBtn.style.visibility = shouldHideDice ? "hidden" : "visible";
+  respawnBtn.style.opacity = shouldHideDice ? "0" : "1";
+  respawnBtn.disabled = onCooldown;
   respawnBtn.setAttribute("aria-disabled", onCooldown ? "true" : "false");
   respawnBtn.title = onCooldown
     ? `Dado en enfriamiento: ${formatRemainingMs(remainingMs)} restantes`
@@ -484,6 +486,10 @@ function updateGpsWarningBanner() {
   if (msg) {
     textEl.textContent = msg;
     banner.classList.add("show");
+    banner.classList.remove("is-hidden");
+    banner.style.display = "";
+    banner.style.visibility = "visible";
+    banner.style.opacity = "1";
     document.body.classList.add("has-gps-warning");
   } else {
     textEl.textContent = "";
@@ -2574,6 +2580,7 @@ function openSheet(html) {
   sheetContent.innerHTML = html;
   modalBackdrop.classList.add("open");
   syncDockActiveState();
+  updateGpsWarningBanner();
   syncMapFloatingButtons();
 }
 
@@ -2584,6 +2591,7 @@ function closeSheet() {
     currentActiveTab = null;
   }
   syncDockActiveState();
+  updateGpsWarningBanner();
   syncMapFloatingButtons();
 }
 
