@@ -54,7 +54,7 @@
 
   <div class="fab-stack">
     <button class="fab-btn" id="centerBtn" title="Centrar en mi posición">📍</button>
-    <button class="fab-btn" id="respawnBtn" title="Generar encuentros">🎲</button>
+    <button class="fab-btn" id="respawnBtn" title="Generar encuentros (cada 30 min)">🎲</button>
   </div>
 
   <div class="encounter-banner" id="encounterBanner">
@@ -96,6 +96,8 @@
   <div class="modal-backdrop" id="modalBackdrop">
     <div class="sheet" id="sheetContent"></div>
   </div>
+
+  <input type="file" id="importJsonFileInput" accept=".json,application/json" style="display:none;" />
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script type="module" src="./js/app.js"></script>

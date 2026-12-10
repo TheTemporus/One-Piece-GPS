@@ -149,11 +149,56 @@ body.weather-calm_belt .weather-overlay {
   background: rgba(251, 191, 36, 0.14);
   border: 1px solid rgba(251, 191, 36, 0.38);
   border-radius: 999px;
-  padding: 2px 8px;
+  padding: 2px 9px;
   font-size: 11px;
   font-weight: 800;
   color: #fde68a;
-  max-width: 175px;
+  max-width: 185px;
+  transition: transform 0.2s ease, box-shadow 0.25s ease, border-color 0.25s ease, background 0.25s ease;
+}
+
+/* Efectos visuales progresivos del Wanted según nivel */
+.wanted-chip.wanted-lv-0 {
+  background: rgba(148, 163, 184, 0.14);
+  border-color: rgba(148, 163, 184, 0.35);
+  color: #e2e8f0;
+}
+.wanted-chip.wanted-lv-1 {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.22);
+}
+.wanted-chip.wanted-lv-2 {
+  background: rgba(251, 146, 60, 0.2);
+  border-color: rgba(251, 146, 60, 0.7);
+  color: #fed7aa;
+  box-shadow: 0 0 14px rgba(251, 146, 60, 0.38);
+}
+.wanted-chip.wanted-lv-3 {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.26), rgba(251, 191, 36, 0.22));
+  border-color: #f87171;
+  color: #fecaca;
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.5);
+  animation: wantedPulseLv3 2.2s infinite ease-in-out;
+}
+.wanted-chip.wanted-lv-4 {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.32), rgba(239, 68, 68, 0.28), rgba(168, 85, 247, 0.28));
+  border-color: #fde047;
+  color: #fef08a;
+  text-shadow: 0 0 8px rgba(251, 191, 36, 0.75);
+  box-shadow: 0 0 22px rgba(251, 191, 36, 0.65), 0 0 10px rgba(239, 68, 68, 0.45);
+  animation: wantedEmperorGlow 1.7s infinite alternate ease-in-out;
+}
+
+@keyframes wantedPulseLv3 {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.03); }
+}
+
+@keyframes wantedEmperorGlow {
+  0% { transform: scale(1); box-shadow: 0 0 18px rgba(251, 191, 36, 0.55); }
+  100% { transform: scale(1.04); box-shadow: 0 0 26px rgba(251, 191, 36, 0.85), 0 0 12px rgba(168, 85, 247, 0.5); }
 }
 
 #wantedHudText {
@@ -312,6 +357,10 @@ body.weather-calm_belt .weather-overlay {
   justify-content: center;
   cursor: pointer;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.fab-btn.is-hidden {
+  display: none;
 }
 
 .fab-btn:active {
@@ -607,6 +656,29 @@ body.has-gps-warning .toast {
   justify-content: center;
   font-size: 18px;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+.enemy-map-pin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transform: translateY(-6px);
+}
+
+.enemy-crew-label {
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(248, 113, 113, 0.7);
+  color: #fecaca;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.55);
 }
 
 .chest-marker.gold-glow {
