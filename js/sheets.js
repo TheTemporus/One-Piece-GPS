@@ -575,7 +575,12 @@ export function renderConfigSheet() {
       <button class="btn-secondary" onclick="toggleFullscreenMode()">⛶ Pantalla completa</button>
     </div>
 
-
+    <div class="card-row" style="border-color:rgba(125,211,252,0.35);background:rgba(15,23,42,0.75);">
+      <div>
+        <div class="card-title">🌦️ Clima marítimo actual: ${escapeHtml(curWeather.emoji)} ${escapeHtml(curWeather.name)}</div>
+        <div class="card-sub">${escapeHtml(curWeather.desc)} · Rota automáticamente cada 15 min.</div>
+      </div>
+    </div>
 
     <div class="cfg-grid">
       <div class="cfg-item">
