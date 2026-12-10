@@ -242,7 +242,8 @@ function tryCollectDevilFruit(chest) {
   const eligible = DEVIL_FRUIT_CATALOG.filter(f => f.sources.includes(sourceKey));
   if (!eligible.length) return "";
 
-  const weatherBoost = state.weatherId === "gold_rush" ? 1.25 : 1.0;
+  const weatherObjDrop = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
+  const weatherBoost = weatherObjDrop.fruitDropMult || 1.0;
   const fruitBonuses = getDevilFruitBonuses(chest);
   const picked = eligible[Math.floor(Math.random() * eligible.length)];
   const roll = Math.random();
@@ -964,7 +965,9 @@ function finalizeEncounter(chest, won, reasonText = "") {
     const totalPenRed = Math.min(34, (fruitBonuses.penaltyReductionPct || 0) + (relicBonuses.penaltyReductionPct || 0));
     const fruitPenMult = Math.max(0.66, 1 - totalPenRed / 100);
     const ambushPenMult = chest.isAmbush ? 1.2 : 1.0;
-    const pen = Math.round((chest.rarity.penalty || 60) * (1 + (wanted.diffBonus || 0) * 0.16) * chopperMult * fruitPenMult * ambushPenMult) + stakeUsed;
+    const weatherObjPen = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
+    const weatherPenMult = weatherObjPen.penaltyMult || 1.0;
+    const pen = Math.round((chest.rarity.penalty || 60) * (1 + (wanted.diffBonus || 0) * 0.16) * chopperMult * fruitPenMult * ambushPenMult * weatherPenMult) + stakeUsed;
     state.berries = Math.max(0, state.berries - pen);
     state.streakCount = 0;
     state.wantedScore = Math.max(0, state.wantedScore - 1);
@@ -1175,7 +1178,13 @@ function useInventoryItem(itemId) {
   if (itemId === "magnet") {
     state.inventory.magnet -= 1;
     state.magnetCharges += 3;
-    openRadiusCircle.setRadius(getActiveOpenRadius());
+    const curWeatherCircle = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
+  openRadiusCircle.setRadius(getActiveOpenRadius());
+  openRadiusCircle.setStyle({
+    color: curWeatherCircle.circleColor || "#38bdf8",
+    fillColor: curWeatherCircle.circleColor || "#38bdf8",
+    dashArray: curWeatherCircle.id === "florian_fog" ? "4 6" : null
+  });
     saveProgress();
     updateHud();
     closeSheet();
@@ -1432,11 +1441,13 @@ function updateHud() {
   }
 
   targetRouteLine.setLatLngs([[state.lat, state.lon], [target.lat, target.lon]]);
+  const activeWeatherStyle = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
   targetRouteLine.setStyle({
     color:
       target.chainMeta ? "#fbbf24" :
       target.rarity.kind === "enemy" ? "#f87171" :
-      target.rarity.id === "cursed" ? "#c084fc" : "#38bdf8"
+      target.rarity.id === "cursed" ? "#c084fc" : (activeWeatherStyle.lineColor || "#38bdf8"),
+    dashArray: activeWeatherStyle.id === "storm" ? "4 7" : (activeWeatherStyle.id === "florian_fog" ? "2 9" : "7 8")
   });
 
   const dist = distanceMeters(state.lat, state.lon, target.lat, target.lon);
@@ -1449,10 +1460,12 @@ function updateHud() {
   } else {
     document.getElementById("headingModeLabel").textContent = "Rumbo mapa";
   }
-  const weatherCur = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId);
-  if (weatherCur?.id === "storm" || (state.sakeSipCount || 0) >= 3) {
-    const wobbleAmp = weatherCur?.id === "storm" ? 14 : 9;
-    arrowDeg += Math.sin(Date.now() / 240) * wobbleAmp;
+  const weatherCur = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
+  const weatherWobble = weatherCur.wobbleAmp || 0;
+  const sakeWobble = (state.sakeSipCount || 0) >= 3 ? 9 : 0;
+  const totalWobble = Math.max(weatherWobble, sakeWobble);
+  if (totalWobble > 0) {
+    arrowDeg += Math.sin(Date.now() / 240) * totalWobble;
   }
 
   const sameLabel = target.title.trim().toLowerCase() === target.rarity.name.trim().toLowerCase();

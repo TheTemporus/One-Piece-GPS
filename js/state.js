@@ -27,9 +27,97 @@ export const MAP_NODE_FILTERS = {
 };
 
 export const SEA_WEATHER_EVENTS = [
-  { id: "calm", name: "Brisa favorable", emoji: "🌬️", desc: "Alcance base +10 m en la zona.", bonusRadius: 10, berryMult: 1.0 },
-  { id: "storm", name: "Tormenta del Grand Line", emoji: "⚡", desc: "Combates más duros pero +20% Berries.", bonusRadius: 0, berryMult: 1.2 },
-  { id: "gold_rush", name: "Marea Dorada", emoji: "✨", desc: "Los botines brillan más (+15% Berries).", bonusRadius: 5, berryMult: 1.15 }
+  {
+    id: "calm",
+    name: "Brisa favorable",
+    emoji: "🌬️",
+    desc: "Alcance base +10 m y rumbo estable en la zona.",
+    bonusRadius: 10,
+    berryMult: 1.0,
+    fruitDropMult: 1.0,
+    penaltyMult: 1.0,
+    wobbleAmp: 0,
+    circleColor: "#38bdf8",
+    lineColor: "#38bdf8"
+  },
+  {
+    id: "storm",
+    name: "Tormenta del Grand Line",
+    emoji: "⚡",
+    desc: "La aguja oscila y los combates aprietan, pero +20% Berries.",
+    bonusRadius: 0,
+    berryMult: 1.2,
+    fruitDropMult: 1.1,
+    penaltyMult: 1.15,
+    wobbleAmp: 14,
+    circleColor: "#60a5fa",
+    lineColor: "#f87171"
+  },
+  {
+    id: "gold_rush",
+    name: "Marea Dorada",
+    emoji: "✨",
+    desc: "+5 m de alcance, +15% Berries y más probabilidad de Frutas.",
+    bonusRadius: 5,
+    berryMult: 1.15,
+    fruitDropMult: 1.28,
+    penaltyMult: 1.0,
+    wobbleAmp: 0,
+    circleColor: "#fbbf24",
+    lineColor: "#fbbf24"
+  },
+  {
+    id: "tail_wind",
+    name: "Knock Up Stream",
+    emoji: "🌪️",
+    desc: "Corriente ascendente: +18 m de alcance y +10% Berries.",
+    bonusRadius: 18,
+    berryMult: 1.1,
+    fruitDropMult: 1.05,
+    penaltyMult: 0.95,
+    wobbleAmp: 4,
+    circleColor: "#34d399",
+    lineColor: "#34d399"
+  },
+  {
+    id: "florian_fog",
+    name: "Niebla de Florian",
+    emoji: "🌫️",
+    desc: "Bruma densa (-6 m alcance), pero +40% de hallar Frutas del Diablo.",
+    bonusRadius: -6,
+    berryMult: 1.05,
+    fruitDropMult: 1.4,
+    penaltyMult: 1.05,
+    wobbleAmp: 10,
+    circleColor: "#cbd5e1",
+    lineColor: "#e2e8f0"
+  },
+  {
+    id: "volcanic_sea",
+    name: "Mar de Punk Hazard",
+    emoji: "🌋",
+    desc: "Aguas ardientes: +28% Berries y +15% probabilidad de Frutas, pero +20% riesgo al caer.",
+    bonusRadius: 2,
+    berryMult: 1.28,
+    fruitDropMult: 1.15,
+    penaltyMult: 1.2,
+    wobbleAmp: 6,
+    circleColor: "#fb7185",
+    lineColor: "#fb7185"
+  },
+  {
+    id: "calm_belt",
+    name: "Calm Belt",
+    emoji: "⚓",
+    desc: "Calma absoluta sin oscilaciones en el Log Pose ni en el pulso.",
+    bonusRadius: 6,
+    berryMult: 1.05,
+    fruitDropMult: 1.0,
+    penaltyMult: 0.85,
+    wobbleAmp: 0,
+    circleColor: "#2dd4bf",
+    lineColor: "#2dd4bf"
+  }
 ];
 
 export const WANTED_TIERS = [
