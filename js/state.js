@@ -7,7 +7,8 @@ export const MAX_MEMORY_BASE = 250;
 export const MAX_TERRITORIES = 500;
 export const POI_MATCH_METERS = 180;
 export const SUPPLY_COOLDOWN_MS = 15 * 60 * 1000;
-export const WEATHER_ROTATION_MS = 20 * 60 * 1000;
+export const WEATHER_ROTATION_MS = 30 * 60 * 1000;
+export const MANUAL_WEATHER_COOLDOWN_MS = 60 * 60 * 1000;
 export const DICE_COOLDOWN_MS = 45 * 1000;
 export const DICE_FORCE_COST = 60;
 export const AMBUSH_COOLDOWN_MS = 3 * 60 * 1000;
@@ -477,6 +478,7 @@ export const state = {
   autoRespawn: true,
   autoWeather: true,
   lastWeatherChangeAt: Date.now(),
+  lastManualWeatherRotateAt: 0,
   soundFeedback: true,
   lastNearbyAlertId: null,
   maxPoorAccuracyMeters: 75,
@@ -578,9 +580,10 @@ export function rotateSeaWeatherIfNeeded(nowTs = Date.now(), forceNext = false) 
   const elapsed = nowTs - (state.lastWeatherChangeAt || 0);
   if (!forceNext && elapsed < WEATHER_ROTATION_MS) return false;
 
-  const idx = SEA_WEATHER_EVENTS.findIndex(w => w.id === state.weatherId);
-  const nextIdx = idx >= 0 ? (idx + 1) % SEA_WEATHER_EVENTS.length : 0;
-  state.weatherId = SEA_WEATHER_EVENTS[nextIdx].id;
+  const pool = SEA_WEATHER_EVENTS.filter(w => w.id !== state.weatherId);
+  const candidates = pool.length ? pool : SEA_WEATHER_EVENTS;
+  const picked = candidates[Math.floor(Math.random() * candidates.length)];
+  state.weatherId = picked.id;
   state.lastWeatherChangeAt = nowTs;
   return true;
 }
@@ -783,6 +786,7 @@ export function exportSaveData() {
     autoRespawn: state.autoRespawn,
     autoWeather: state.autoWeather,
     lastWeatherChangeAt: state.lastWeatherChangeAt,
+    lastManualWeatherRotateAt: state.lastManualWeatherRotateAt || 0,
     soundFeedback: state.soundFeedback,
     radiusMeters: state.radiusMeters,
     logPoseMode: state.logPoseMode,
@@ -800,6 +804,7 @@ export function exportSaveData() {
     equippedTitleId: state.equippedTitleId || "ut_grumete",
     pointerStyleId: state.pointerStyleId || "compass_gold",
     unlockedPointerIds: Array.isArray(state.unlockedPointerIds) && state.unlockedPointerIds.length ? state.unlockedPointerIds : ["compass_gold"],
+    lastEasterKey: state.lastEasterKey || null,
     lastDiceRollAt: state.lastDiceRollAt || 0,
     lastAmbushAt: state.lastAmbushAt || 0,
     ambushesWonCount: state.ambushesWonCount || 0
@@ -844,6 +849,7 @@ export function applyLoadedSave(p) {
   if (typeof p.autoRespawn === "boolean") state.autoRespawn = p.autoRespawn;
   if (typeof p.autoWeather === "boolean") state.autoWeather = p.autoWeather;
   if (typeof p.lastWeatherChangeAt === "number") state.lastWeatherChangeAt = p.lastWeatherChangeAt;
+  if (typeof p.lastManualWeatherRotateAt === "number") state.lastManualWeatherRotateAt = p.lastManualWeatherRotateAt;
   if (typeof p.soundFeedback === "boolean") state.soundFeedback = p.soundFeedback;
   if (typeof p.radiusMeters === "number") state.radiusMeters = p.radiusMeters;
   if (typeof p.logPoseMode === "string") state.logPoseMode = p.logPoseMode;
