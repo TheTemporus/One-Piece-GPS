@@ -476,6 +476,16 @@ export function defaultMissions(dayKey = getLocalDayKey()) {
   return generateDailyMissionsForDay(dayKey);
 }
 
+
+export function isPortRushHourActive(nowTs = Date.now()) {
+  const hr = new Date(nowTs).getHours();
+  return (hr >= 18 && hr < 22) || (hr >= 0 && hr < 3);
+}
+
+export function getPortDiscountFactor(nowTs = Date.now()) {
+  return isPortRushHourActive(nowTs) ? 0.85 : 1.0;
+}
+
 export const state = {
   lat: 39.0465,
   lon: -1.5889,
@@ -555,7 +565,16 @@ export const state = {
   lastDiceRollAt: 0,
   lastAmbushAt: 0,
   ambushesWonCount: 0,
-  secretEggsFound: []
+  secretEggsFound: [],
+  lastEncounterAt: 0,
+  quickWalkStreak: 0,
+  recentExploreSpots: [],
+  funnyCounters: {
+    lateNightChests: 0,
+    roundBerriesHits: 0,
+    quickChainWins: 0
+  },
+  funnyMilestonesClaimed: []
 };
 
 export const DEVIL_FRUIT_CATALOG = [
@@ -918,6 +937,11 @@ export function exportSaveData() {
     lastAmbushAt: state.lastAmbushAt,
     ambushesWonCount: state.ambushesWonCount,
     secretEggsFound: state.secretEggsFound,
+    lastEncounterAt: state.lastEncounterAt,
+    quickWalkStreak: state.quickWalkStreak,
+    recentExploreSpots: state.recentExploreSpots,
+    funnyCounters: state.funnyCounters,
+    funnyMilestonesClaimed: state.funnyMilestonesClaimed,
     lastKnownPos: { lat: state.lat, lon: state.lon }
   };
 }

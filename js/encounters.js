@@ -21,8 +21,10 @@ import {
   getLowerProfileCost,
   getRelicBonuses,
   getSevenDayCycleInfo,
+  getPortDiscountFactor,
   getTerritoryRadiusForLevel,
   getWantedTier,
+  isPortRushHourActive,
   hasCrewPerk,
   pruneMemoriesSmart,
   saveProgress,
@@ -891,12 +893,83 @@ export function startTreasureChain(fromShop = false) {
   return true;
 }
 
+
+function evaluateFunnyMilestones(won, chest) {
+  if (!state.funnyCounters || typeof state.funnyCounters !== "object") {
+    state.funnyCounters = { lateNightChests: 0, roundBerriesHits: 0, quickChainWins: 0 };
+  }
+  if (!Array.isArray(state.funnyMilestonesClaimed)) state.funnyMilestonesClaimed = [];
+  const hr = new Date().getHours();
+  if (won && chest?.rarity?.kind !== "enemy" && hr >= 0 && hr < 5) {
+    state.funnyCounters.lateNightChests = (state.funnyCounters.lateNightChests || 0) + 1;
+  }
+  if (won && state.berries > 0 && state.berries % 100 === 0) {
+    state.funnyCounters.roundBerriesHits = (state.funnyCounters.roundBerriesHits || 0) + 1;
+  }
+  if (won && (state.quickWalkStreak || 0) >= 3) {
+    state.funnyCounters.quickChainWins = (state.funnyCounters.quickChainWins || 0) + 1;
+  }
+
+  const milestones = [
+    {
+      id: "fm_night_owl",
+      title: "Capitán Noctámbulo",
+      condition: (state.funnyCounters.lateNightChests || 0) >= 3,
+      reward: 60,
+      msg: "🦉 ¡Reto tonto: 3 cofres de madrugada! (+60 💰)"
+    },
+    {
+      id: "fm_round_100",
+      title: "Obsesión por la Cifra Redonda",
+      condition: (state.funnyCounters.roundBerriesHits || 0) >= 3,
+      reward: 55,
+      msg: "🎯 ¡Reto tonto: 3 veces clavando cifra exacta de centenas! (+55 💰)"
+    },
+    {
+      id: "fm_speed_walker",
+      title: "Piernas de Brook",
+      condition: (state.funnyCounters.quickChainWins || 0) >= 2,
+      reward: 70,
+      msg: "⚡ ¡Reto tonto: paseo rápido encadenado! (+70 💰)"
+    }
+  ];
+
+  for (const m of milestones) {
+    if (m.condition && !state.funnyMilestonesClaimed.includes(m.id)) {
+      state.funnyMilestonesClaimed.push(m.id);
+      state.berries += m.reward;
+      return ` · ${m.msg}`;
+    }
+  }
+  return "";
+}
+
+export function forceOpenSealedChest(chestId, useMagnetBoost = false) {
+  const chest = state.chests.find(c => c.id === chestId);
+  if (!chest || chest.opened) return;
+  if (useMagnetBoost) {
+    if ((state.inventory.magnet || 0) > 0) {
+      state.inventory.magnet -= 1;
+      chest.sealedBoost = true;
+    } else if (state.berries >= 25) {
+      state.berries -= 25;
+      chest.sealedBoost = true;
+    } else {
+      showToast("No tienes Imán ni 25 Berries para abrirlo con calma");
+      return;
+    }
+  } else {
+    chest.sealedForced = true;
+  }
+  launchEncounterMinigame(chest.id, 0);
+}
+
 export function lowerWantedProfile() {
   if (state.wantedScore <= 0) {
     showToast("Ya tienes perfil bajo en el radar");
     return;
   }
-  const cost = getLowerProfileCost();
+  const cost = Math.max(10, Math.round(getLowerProfileCost() * getPortDiscountFactor()));
   if (state.berries < cost) {
     showToast(`Necesitas ${cost} Berries para bajar el perfil`);
     return;
@@ -935,13 +1008,15 @@ export async function generateChests(count = 8, appendMode = false) {
     const label = enc.kind === "enemy"
       ? enc.name
       : `${names[(i + Math.floor(Math.random() * names.length)) % names.length]}`;
+    const isSealedChest = enc.kind !== "enemy" && Math.random() < 0.20;
     generated.push({
       id: `${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
-      title: label,
+      title: isSealedChest ? `🔒 ${label} (Cerradura rara)` : label,
       lat: pt.lat,
       lon: pt.lon,
       rarity: enc,
-      opened: false
+      opened: false,
+      isSealed: isSealedChest
     });
   }
 
@@ -1111,10 +1186,27 @@ export function finalizeEncounter(chest, won, reasonText = "") {
     state.frenzyCharges = Math.max(0, state.frenzyCharges - 1);
   }
 
-  const isFirstVisitSpot = !(state.openedRecord || []).some(
-    o => typeof o.lat === "number" && typeof o.lon === "number" && distanceMeters(o.lat, o.lon, chest.lat, chest.lon) < 150
+  const nowWalkTs = Date.now();
+  const quickWindowMs = 4 * 60 * 1000;
+  if (state.lastEncounterAt && (nowWalkTs - state.lastEncounterAt) <= quickWindowMs) {
+    state.quickWalkStreak = (state.quickWalkStreak || 0) + 1;
+  } else {
+    state.quickWalkStreak = 1;
+  }
+  state.lastEncounterAt = nowWalkTs;
+  const quickWalkBonus = (state.quickWalkStreak || 0) >= 2 ? Math.min(45, (state.quickWalkStreak - 1) * 12) : 0;
+
+  if (!Array.isArray(state.recentExploreSpots)) state.recentExploreSpots = [];
+  const isFirstVisitSpot = !state.recentExploreSpots.some(
+    o => typeof o.lat === "number" && typeof o.lon === "number" && distanceMeters(o.lat, o.lon, chest.lat, chest.lon) < 180
   );
   const firstVisitPct = isFirstVisitSpot ? 15 : 0;
+  state.recentExploreSpots.push({ lat: chest.lat, lon: chest.lon, at: nowWalkTs });
+  if (state.recentExploreSpots.length > 30) {
+    state.recentExploreSpots = state.recentExploreSpots.slice(-30);
+  }
+
+  const sealedBonus = chest.sealedBoost ? 35 : (chest.sealedForced ? -10 : 0);
   const ambushBonusPct = chest.isAmbush ? 25 : 0;
 
   const protectedMemoriesCount = (state.openedRecord || []).filter(m => m.pinned || m.highlight).length;
@@ -1137,7 +1229,7 @@ export function finalizeEncounter(chest, won, reasonText = "") {
   const stakeWinBonus = stakeUsed > 0 ? Math.round(stakeUsed * 1.5) : 0;
   const fruitBonusesWin = getDevilFruitBonuses(chest);
   const totalMult = (1 + (state.lootBonusPct + frenzyBonusPct + memoryBonusPct + crewBonusPct + crewRolePct + firstVisitPct + ambushBonusPct + fruitBonusesWin.lootBonusPct + relicBonusesWin.lootBonusPct + titleLootPct) / 100) * sakeMult * (weatherObj.berryMult || 1) * (wanted.lootMult || 1);
-  const reward = Math.round(baseReward * totalMult) + chainBonus + stakeWinBonus;
+  const reward = Math.max(10, Math.round(baseReward * totalMult) + chainBonus + stakeWinBonus + quickWalkBonus + sealedBonus);
   state.berries += reward;
   state.bestSingleLoot = Math.max(state.bestSingleLoot || 0, reward);
 
@@ -1233,13 +1325,16 @@ export function finalizeEncounter(chest, won, reasonText = "") {
   renderMemories();
   saveProgress();
   updateHud();
+  const funnyMilestoneMsg = evaluateFunnyMilestones(true, chest);
   const tagBits = [
     territoryMsg || "",
     isFirstVisitSpot ? "🆕 +15%" : "",
+    quickWalkBonus > 0 ? `⚡ Paseo x${state.quickWalkStreak} +${quickWalkBonus}` : "",
+    chest.sealedBoost ? "🔓 Cerrojo +35" : (chest.sealedForced ? "🔒 Forzado -10" : ""),
     chest.isAmbush ? "⚠️ +25%" : "",
     stakeWinBonus > 0 ? `🎲 +${stakeWinBonus}` : ""
   ].filter(Boolean).join(" · ");
-  showToast(`+${reward} Berries${tagBits ? ` (${tagBits})` : ""}${crewMsg}${fruitMsg}${pointerMsg}${flashMsg}${buggyQuip}${extraMsg}${chainMsg}`);
+  showToast(`+${reward} Berries${tagBits ? ` (${tagBits})` : ""}${crewMsg}${fruitMsg}${pointerMsg}${flashMsg}${buggyQuip}${funnyMilestoneMsg}${extraMsg}${chainMsg}`);
 }
 
 export function launchEncounterMinigame(chestId, stakeAmount = 0) {
@@ -1263,8 +1358,26 @@ export function openChest(chestId) {
   }
 
   maybeRollAmbush(chest);
-  const isFirstVisitSpot = !(state.openedRecord || []).some(
-    o => typeof o.lat === "number" && typeof o.lon === "number" && distanceMeters(o.lat, o.lon, chest.lat, chest.lon) < 150
+  if (chest.isSealed && !chest.sealedForced && !chest.sealedBoost) {
+    const safeId = escapeJsAttr(chest.id);
+    const hasMagnet = (state.inventory.magnet || 0) > 0;
+    const calmLabel = hasMagnet ? "🧲 Usar 1 Imán (+35 💰)" : "🔓 Forzar con calma 25 💰 (+35 💰)";
+    const canCalm = hasMagnet || state.berries >= 25;
+    openSheet(`
+      <div class="sheet-head">
+        <h3 style="margin:0;">🔒 ${escapeHtml(chest.title)}</h3>
+        <button class="close-btn" onclick="cancelMinigame()">✕</button>
+      </div>
+      <p class="card-sub" style="margin-top:4px;">Este cofre tiene un cierre raro: si lo fuerzas directo pierdes -10 💰 al cobrar, pero si lo abres con calma te llevas +35 💰 extra.</p>
+      <div class="control-row">
+        <button class="btn-secondary" onclick="forceOpenSealedChest('${safeId}', false)">⚡ Forzar ya (-10 💰)</button>
+        <button class="btn-gold" ${!canCalm ? "disabled" : ""} onclick="forceOpenSealedChest('${safeId}', true)">${escapeHtml(calmLabel)}</button>
+      </div>
+    `);
+    return;
+  }
+  const isFirstVisitSpot = !(state.recentExploreSpots || []).some(
+    o => typeof o.lat === "number" && typeof o.lon === "number" && distanceMeters(o.lat, o.lon, chest.lat, chest.lon) < 180
   );
   const canStake50 = state.berries >= 50;
   const canStake100 = state.berries >= 100;
@@ -1334,20 +1447,21 @@ export function useInventoryItem(itemId) {
 export function buyShopEntry(entryId) {
   const entry = SHOP_ITEMS.find(s => s.id === entryId);
   if (!entry) return;
-  if (state.berries < entry.price) {
-    showToast("No tienes suficientes Berries");
+  const effectivePrice = Math.max(10, Math.round(entry.price * getPortDiscountFactor()));
+  if (state.berries < effectivePrice) {
+    showToast(`Necesitas ${effectivePrice} Berries`);
     return;
   }
 
   if (entry.type === "item") {
-    state.berries -= entry.price;
+    state.berries -= effectivePrice;
     state.inventory[entry.itemId] = (state.inventory[entry.itemId] || 0) + 1;
     saveProgress();
     updateHud();
     onRenderShopSheet();
     showToast(`Comprado: ${entry.name}`);
   } else if (entry.type === "gold_chest") {
-    state.berries -= entry.price;
+    state.berries -= effectivePrice;
     saveProgress();
     updateHud();
     closeSheet();
@@ -1363,7 +1477,7 @@ export function buyShopEntry(entryId) {
       showToast("Ningún puesto cercano está en enfriamiento ahora mismo");
       return;
     }
-    state.berries -= entry.price;
+    state.berries -= effectivePrice;
     cooling[0].p.lastSpinAt = 0;
     playFeedback("open");
     saveProgress();
@@ -1372,7 +1486,7 @@ export function buyShopEntry(entryId) {
     onRenderShopSheet();
     showToast(`⚓ Faro listo: ${cooling[0].p.name}`);
   } else if (entry.type === "crew_box") {
-    state.berries -= entry.price;
+    state.berries -= effectivePrice;
     if (!Array.isArray(state.collectedCrew)) state.collectedCrew = [];
     const unowned = CREW_DEX_POOL.filter(c => !state.collectedCrew.some(o => o.id === c.id));
     if (unowned.length) {
@@ -1397,7 +1511,7 @@ export function buyShopEntry(entryId) {
       showToast("Ya tienes el máximo de mejora (+45%)");
       return;
     }
-    state.berries -= entry.price;
+    state.berries -= effectivePrice;
     state.lootBonusPct += 15;
     saveProgress();
     updateHud();

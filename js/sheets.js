@@ -18,6 +18,8 @@ import {
   getActivePointerStyle,
   getDevilFruitBonuses,
   getEndgameProgress,
+  getPortDiscountFactor,
+  isPortRushHourActive,
   getLocalDayKey,
   getRelicBonuses,
   getSevenDayCycleInfo,
@@ -74,6 +76,7 @@ import {
   generateChests,
   getTerritoryDisplayName,
   investInTerritoryTribute,
+  forceOpenSealedChest,
   launchEncounterMinigame,
   lowerWantedProfile,
   openSupplyPostModal,
@@ -136,6 +139,13 @@ function buildPlayerStatsBlockHtml() {
             <div class="card-sub">Actual: <strong>${currAccTxt}</strong> · Mejor precisión: <strong>${bestAccTxt}</strong> · Encargos flash: <strong>${state.flashBountyDoneCount || 0}</strong></div>
           </div>
           <span class="badge badge-wood">GPS</span>
+        </div>
+        <div class="card-row">
+          <div>
+            <div class="card-title">🤪 Retos tontos y paseo rápido</div>
+            <div class="card-sub">Paseo rápido actual: <strong>x${state.quickWalkStreak || 0}</strong> · Madrugadas: <strong>${state.funnyCounters?.lateNightChests || 0}</strong> · Cifras redondas: <strong>${state.funnyCounters?.roundBerriesHits || 0}</strong> · Retos cobrados: <strong>${(state.funnyMilestonesClaimed || []).length}/3</strong></div>
+          </div>
+          <span class="badge badge-gold">Extras</span>
         </div>
       </div>
     </details>
@@ -497,15 +507,18 @@ export function renderShopSheet(activeCategory = "all") {
 
   const itemsHtml = filtered.map(item => {
     const isMaxLoot = item.type === "loot_upgrade" && state.lootBonusPct >= 45;
-    const canAfford = state.berries >= item.price && !isMaxLoot;
+    const discPrice = Math.max(10, Math.round(item.price * getPortDiscountFactor()));
+    const hasDisc = discPrice < item.price;
+    const canAfford = state.berries >= discPrice && !isMaxLoot;
     const safeId = escapeJsAttr(item.id);
+    const priceLabel = isMaxLoot ? "Máximo" : (hasDisc ? `${discPrice} 💰 (antes ${item.price})` : `${item.price} 💰`);
     return `
       <div class="card-row">
         <div>
           <div class="card-title">${escapeHtml(item.emoji)} ${escapeHtml(item.name)}</div>
           <div class="card-sub">${escapeHtml(item.desc)}</div>
         </div>
-        <button class="btn-gold" ${!canAfford ? "disabled" : ""} onclick="buyShopEntry('${safeId}')">${isMaxLoot ? "Máximo" : `${item.price} 💰`}</button>
+        <button class="btn-gold" ${!canAfford ? "disabled" : ""} onclick="buyShopEntry('${safeId}')">${escapeHtml(priceLabel)}</button>
       </div>
     `;
   }).join("");
@@ -515,6 +528,7 @@ export function renderShopSheet(activeCategory = "all") {
       <h3 style="margin: 0;">Tienda del Puerto · ${state.berries.toLocaleString("es-ES")} 💰</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
     </div>
+    ${isPortRushHourActive() ? `<div class="card-row" style="border-color:rgba(251,191,36,0.65);background:rgba(251,191,36,0.12);margin-bottom:10px;"><div><div class="card-title">⚓ ¡Hora Punta en el Puerto (-15% dto.)!</div><div class="card-sub">Descuento activo en compras y rebaja de perfil.</div></div><span class="badge badge-gold">-15%</span></div>` : ""}
     <div class="control-row" style="margin-top:0;margin-bottom:10px;">
       ${catButtons}
     </div>
@@ -903,4 +917,5 @@ window.selectRadarTarget = selectRadarTarget;
 window.selectRadarStop = selectRadarStop;
 window.collectTreasureFromLocalRadar = collectTreasureFromLocalRadar;
 window.launchEncounterMinigame = launchEncounterMinigame;
+window.forceOpenSealedChest = forceOpenSealedChest;
 window.lowerWantedProfile = lowerWantedProfile;
