@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
   <meta name="theme-color" content="#0b132b" />
   <title>Grand Line GO</title>
-  <link rel="icon" href="favicon.ico?v=1" sizes="any" />
+  <link rel="icon" href="favicon.ico" sizes="any" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div id="map"></div>
+  <div class="sea-vignette" id="seaVignette" aria-hidden="true"></div>
+  <div class="weather-overlay" id="weatherOverlay" aria-hidden="true"></div>
 
   <div class="hud-top">
     <div class="hud-pill">
@@ -22,6 +24,10 @@
         <span>📡</span>
         <span id="gpsStatus">GPS</span>
         <span id="accBadge" class="acc-ok">SIM</span>
+      </div>
+      <div class="stat-box wanted-chip" id="wantedChip" title="Recompensa / Título pirata">
+        <span>🏴‍☠️</span>
+        <span id="wantedHudText">Grumete</span>
       </div>
     </div>
 
@@ -92,6 +98,6 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>
