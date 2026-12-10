@@ -54,6 +54,61 @@ export async function fetchOsmCandidates(lat, lon, radius) {
   return pts;
 }
 
+export async function fetchShopStopCandidates(lat, lon, radius = 950) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return [];
+  }
+  const query = `
+    [out:json][timeout:8];
+    (
+      node["shop"~"supermarket|hairdresser"](around:${radius},${lat},${lon});
+      way["shop"~"supermarket|hairdresser"](around:${radius},${lat},${lon});
+      node["amenity"~"pizza"](around:${radius},${lat},${lon});
+      way["amenity"~"pizza"](around:${radius},${lat},${lon});
+      node["amenity"="restaurant"]["cuisine"~"pizza",i](around:${radius},${lat},${lon});
+      way["amenity"="restaurant"]["cuisine"~"pizza",i](around:${radius},${lat},${lon});
+    );
+    out center 35;
+  `;
+  try {
+    const url = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(query);
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("Overpass shops unavailable");
+    const data = await res.json();
+    const stops = [];
+    for (const el of data.elements || []) {
+      const sLat = el.lat ?? el.center?.lat;
+      const sLon = el.lon ?? el.center?.lon;
+      if (typeof sLat !== "number" || typeof sLon !== "number") continue;
+      const tags = el.tags || {};
+      const rawName = tags.name || tags["name:es"] || tags["name:en"] || "";
+      let kind = "pizza";
+      let emoji = "🍕";
+      let labelPrefix = "Pizzería";
+      if (tags.shop === "supermarket") {
+        kind = "supermarket";
+        emoji = "🛒";
+        labelPrefix = "Supermercado";
+      } else if (tags.shop === "hairdresser") {
+        kind = "hairdresser";
+        emoji = "✂️";
+        labelPrefix = "Peluquería";
+      }
+      const cleanName = rawName ? `${labelPrefix} · ${rawName}` : `${labelPrefix} de barrio`;
+      stops.push({
+        name: cleanName,
+        lat: sLat,
+        lon: sLon,
+        stopKind: kind,
+        emoji
+      });
+    }
+    return stops;
+  } catch (_) {
+    return [];
+  }
+}
+
 export function loadPoiCache() {
   try {
     const raw = localStorage.getItem(POI_CACHE_KEY);

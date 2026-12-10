@@ -502,7 +502,8 @@ export const state = {
   lastEasterKey: null,
   lastDiceRollAt: 0,
   lastAmbushAt: 0,
-  ambushesWonCount: 0
+  ambushesWonCount: 0,
+  secretEggsFound: []
 };
 
 export const DEVIL_FRUIT_CATALOG = [
@@ -807,7 +808,8 @@ export function exportSaveData() {
     lastEasterKey: state.lastEasterKey || null,
     lastDiceRollAt: state.lastDiceRollAt || 0,
     lastAmbushAt: state.lastAmbushAt || 0,
-    ambushesWonCount: state.ambushesWonCount || 0
+    ambushesWonCount: state.ambushesWonCount || 0,
+    secretEggsFound: Array.isArray(state.secretEggsFound) ? state.secretEggsFound : []
   };
 }
 
@@ -872,6 +874,7 @@ export function applyLoadedSave(p) {
   if (typeof p.lastDiceRollAt === "number") state.lastDiceRollAt = p.lastDiceRollAt;
   if (typeof p.lastAmbushAt === "number") state.lastAmbushAt = p.lastAmbushAt;
   if (typeof p.ambushesWonCount === "number") state.ambushesWonCount = p.ambushesWonCount;
+  if (Array.isArray(p.secretEggsFound)) state.secretEggsFound = Array.from(new Set(p.secretEggsFound));
   state.bestStreak = Math.max(state.bestStreak || 0, state.streakCount || 0);
   syncDailyTracker();
   rotateSeaWeatherIfNeeded();
