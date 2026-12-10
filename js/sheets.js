@@ -525,7 +525,7 @@ export function renderShopSheet(activeCategory = "all") {
 
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin: 0;">Tienda del Puerto · ${state.berries.toLocaleString("es-ES")} 💰</h3>
+      <h3 style="margin: 0;">Tienda · ${state.berries.toLocaleString("es-ES")} 💰</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
     </div>
     ${isPortRushHourActive() ? `<div class="card-row" style="border-color:rgba(251,191,36,0.65);background:rgba(251,191,36,0.12);margin-bottom:10px;"><div><div class="card-title">⚓ ¡Hora Punta en el Puerto (-15% dto.)!</div><div class="card-sub">Descuento activo en compras y rebaja de perfil.</div></div><span class="badge badge-gold">-15%</span></div>` : ""}
@@ -588,14 +588,6 @@ export function renderConfigSheet() {
     <div class="control-row" style="margin-top:0;margin-bottom:10px;">
       <button class="btn-secondary" onclick="toggleFullscreenMode()">⛶ Pantalla completa</button>
     </div>
-
-    <div class="card-row" style="border-color:rgba(125,211,252,0.35);background:rgba(15,23,42,0.75);">
-      <div>
-        <div class="card-title">🌦️ Clima marítimo actual: ${escapeHtml(curWeather.emoji)} ${escapeHtml(curWeather.name)}</div>
-        <div class="card-sub">${escapeHtml(curWeather.desc)} · Rota automáticamente cada 15 min.</div>
-      </div>
-    </div>
-
     <div class="cfg-grid">
       <div class="cfg-item">
         <label for="cfgLogPose">Modo del Log Pose</label>
