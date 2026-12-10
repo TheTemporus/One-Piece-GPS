@@ -154,26 +154,27 @@ html, body {
 
 .buff-tag {
   flex-shrink: 0;
-  background: rgba(16, 185, 129, 0.18);
-  border: 1px solid rgba(52, 211, 153, 0.45);
-  color: #d1fae5;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #a7f3d0;
   font-size: 10.5px;
-  font-weight: 700;
-  padding: 3px 8px;
+  font-weight: 800;
+  padding: 3px 9px;
   border-radius: 999px;
-  line-height: 1.2;
+  line-height: 1.25;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
 .buff-tag.gold-tag {
-  background: rgba(251, 191, 36, 0.18);
-  border-color: rgba(251, 191, 36, 0.55);
-  color: #fef08a;
+  background: rgba(15, 23, 42, 0.92);
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fde047;
 }
 
 .buff-tag.shield-tag {
-  background: rgba(56, 189, 248, 0.18);
-  border-color: rgba(125, 211, 252, 0.55);
-  color: #e0f2fe;
+  background: rgba(15, 23, 42, 0.92);
+  border-color: rgba(125, 211, 252, 0.65);
+  color: #bae6fd;
 }
 
 .gps-warning-banner {
