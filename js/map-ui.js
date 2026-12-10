@@ -46,11 +46,13 @@ function escapeHtml(str) {
 
 function escapeJsAttr(str) {
   return String(str ?? "")
-    .replace(/\/g, "\\")
-    .replace(/'/g, "\'")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "\x3c")
-    .replace(/>/g, "\x3e");
+    .replace(/\\/g, "\\\\")
+    .replace(/'/g, "\\'")
+    .replace(/"/g, '\\"')
+    .replace(/\r/g, "\\r")
+    .replace(/\n/g, "\\n")
+    .replace(/</g, "\\x3c")
+    .replace(/>/g, "\\x3e");
 }
 
 let baseArrowDeg = 0;
@@ -163,7 +165,8 @@ export function tryUnlockPointerFromTreasure(chest) {
   const candidates = GPS_POINTER_STYLES.filter(ps => !ps.starter && !isPointerUnlocked(ps.id));
   if (!candidates.length) return "";
 
-  const rarityBoost = chest.rarity?.id === "cursed" ? 1.45 : (chest.rarity?.id === "gold" ? 1.3 : (chest.rarity?.id === "silver" ? 1.05 : 0.85));
+  const rarityId = chest.rarity?.id;
+  const rarityBoost = rarityId === "cursed" ? 1.45 : (rarityId === "gold" ? 1.3 : (rarityId === "silver" ? 1.05 : 0.85));
   const shuffled = [...candidates].sort(() => Math.random() - 0.5);
   for (const cand of shuffled) {
     const chance = Math.min(0.65, (cand.dropChance || 0.15) * rarityBoost);
@@ -280,7 +283,8 @@ map.getContainer().addEventListener("touchstart", e => {
   clearTimeout(mapLongPressTimer);
   mapLongPressFired = false;
   mapLongPressTimer = setTimeout(() => {
-    const ll = map.containerPointToLatLng([t.clientX - map.getContainer().getBoundingClientRect().left, t.clientY - map.getContainer().getBoundingClientRect().top]);
+    const rect = map.getContainer().getBoundingClientRect();
+    const ll = map.containerPointToLatLng([t.clientX - rect.left, t.clientY - rect.top]);
     if (ll) {
       mapLongPressFired = true;
       handleMapLongPress(ll.lat, ll.lng);
@@ -326,11 +330,13 @@ export function handleMapLongPress(lat, lon) {
   const rowsHtml = nearbyTreasures.map(c => {
     const d = Math.round(distanceMeters(lat, lon, c.lat, c.lon));
     const safeId = escapeJsAttr(c.id);
+    const rEmoji = c.rarity?.emoji || "📦";
+    const rName = c.rarity?.name || "Tesoro";
     return `
       <div class="card-row">
         <div>
-          <div class="card-title">${escapeHtml(c.rarity.emoji)} ${escapeHtml(c.title)}</div>
-          <div class="card-sub">${escapeHtml(c.rarity.name)} · A ${d} m del centro del radar</div>
+          <div class="card-title">${escapeHtml(rEmoji)} ${escapeHtml(c.title)}</div>
+          <div class="card-sub">${escapeHtml(rName)} · A ${d} m del centro del radar</div>
         </div>
         <button class="btn-gold" onclick="collectTreasureFromLocalRadar('${safeId}')">Recoger</button>
       </div>
@@ -390,31 +396,35 @@ export function recordDailyRoutePoint(lat, lon) {
 export function openClassicRadarModal() {
   const openItems = (state.chests || []).filter(c => !c.opened).map(c => {
     const safeId = escapeJsAttr(c.id);
+    const safeLat = Number(c.lat);
+    const safeLon = Number(c.lon);
     return {
       id: c.id,
       kind: c.rarity?.kind === "enemy" ? "Enemigo" : "Tesoro",
-      glyph: c.chainMeta ? "🗺️" : c.rarity.emoji,
+      glyph: c.chainMeta ? "🗺️" : (c.rarity?.emoji || "📦"),
       title: c.title,
-      sub: c.rarity.name,
-      lat: c.lat,
-      lon: c.lon,
-      dist: Math.round(distanceMeters(state.lat, state.lon, c.lat, c.lon)),
-      selectAction: `selectRadarTarget('${safeId}', ${c.lat}, ${c.lon})`
+      sub: c.rarity?.name || "Encuentro",
+      lat: safeLat,
+      lon: safeLon,
+      dist: Math.round(distanceMeters(state.lat, state.lon, safeLat, safeLon)),
+      selectAction: `selectRadarTarget('${safeId}', ${safeLat}, ${safeLon})`
     };
   });
 
   const stopItems = (state.supplyPosts || []).map(p => {
     const safeId = escapeJsAttr(p.id);
+    const safeLat = Number(p.lat);
+    const safeLon = Number(p.lon);
     return {
       id: p.id,
       kind: "Encuentro / Faro",
       glyph: p.emoji || "⚓",
       title: p.name,
       sub: "Punto de encuentro y suministros",
-      lat: p.lat,
-      lon: p.lon,
-      dist: Math.round(distanceMeters(state.lat, state.lon, p.lat, p.lon)),
-      selectAction: `selectRadarStop('${safeId}', ${p.lat}, ${p.lon})`
+      lat: safeLat,
+      lon: safeLon,
+      dist: Math.round(distanceMeters(state.lat, state.lon, safeLat, safeLon)),
+      selectAction: `selectRadarStop('${safeId}', ${safeLat}, ${safeLon})`
     };
   });
 
@@ -435,7 +445,7 @@ export function openClassicRadarModal() {
               <div class="card-title">${escapeHtml(item.glyph)} ${escapeHtml(item.title)} <span class="badge badge-silver">${escapeHtml(item.kind)}</span></div>
               <div class="card-sub">${escapeHtml(item.sub)} · Distancia: <strong>${item.dist} m</strong></div>
             </div>
-            <button class="btn-gold" onclick="${item.selectAction}">Seleccionar</button>
+            <button class="btn-gold" onclick="${escapeHtml(item.selectAction)}">Seleccionar</button>
           </div>
         `).join("")
       : `<p class="card-sub">No hay objetivos ni encuentros activos ahora mismo.</p>`
@@ -461,6 +471,7 @@ export function selectRadarStop(postId, lat, lon) {
 export function renderSupplyPosts() {
   supplyLayerGroup.clearLayers();
   for (const post of state.supplyPosts || []) {
+    if (typeof post.lat !== "number" || typeof post.lon !== "number") continue;
     const rem = onGetSupplyRemainingMs(post);
     const ready = rem <= 0;
     const stopGlyph = post.emoji || "⚓";
@@ -528,7 +539,8 @@ export function renderMemories() {
 }
 
 export function focusMemoryLocation(idx) {
-  const item = (state.openedRecord || [])[idx];
+  const list = state.openedRecord || [];
+  const item = Number.isInteger(idx) && idx >= 0 ? list[idx] : null;
   if (!item || typeof item.lat !== "number" || typeof item.lon !== "number") {
     showToast("Este recuerdo no tiene ubicación guardada");
     return;
@@ -572,12 +584,13 @@ export function focusTerritoryMarkerOnMap(terrId) {
 
 function buildChestSignature(chest) {
   const isEnemy = chest.rarity?.kind === "enemy";
+  const rarityId = chest.rarity?.id;
   const glowClass =
     chest.chainMeta ? " gold-glow" :
     isEnemy ? " enemy-glow" :
-    chest.rarity.id === "gold" ? " gold-glow" :
-    chest.rarity.id === "cursed" ? " cursed-glow" : "";
-  const glyph = chest.chainMeta ? "🗺️" : chest.rarity.emoji;
+    rarityId === "gold" ? " gold-glow" :
+    rarityId === "cursed" ? " cursed-glow" : "";
+  const glyph = chest.chainMeta ? "🗺️" : (chest.rarity?.emoji || "📦");
   const crewTitle = isEnemy ? (chest.ambushRaider || chest.rarity?.name || chest.title) : "";
   return `${glowClass}|${glyph}|${crewTitle}|${isEnemy ? 1 : 0}`;
 }
@@ -594,13 +607,15 @@ export function renderChests() {
   }
 
   for (const chest of visibleChests) {
+    if (typeof chest.lat !== "number" || typeof chest.lon !== "number") continue;
     const isEnemy = chest.rarity?.kind === "enemy";
+    const rarityId = chest.rarity?.id;
     const glowClass =
       chest.chainMeta ? " gold-glow" :
       isEnemy ? " enemy-glow" :
-      chest.rarity.id === "gold" ? " gold-glow" :
-      chest.rarity.id === "cursed" ? " cursed-glow" : "";
-    const glyph = chest.chainMeta ? "🗺️" : chest.rarity.emoji;
+      rarityId === "gold" ? " gold-glow" :
+      rarityId === "cursed" ? " cursed-glow" : "";
+    const glyph = chest.chainMeta ? "🗺️" : (chest.rarity?.emoji || "📦");
     const crewTitle = isEnemy ? (chest.ambushRaider || chest.rarity?.name || chest.title) : "";
     const sig = buildChestSignature(chest);
 
@@ -630,7 +645,8 @@ export function renderChests() {
       state.selectedChestId = chest.id;
       saveProgress();
       updateHud();
-      showToast(`${isEnemy ? `${crewTitle} · ` : ""}${chest.title} · ${chest.rarity.name}`);
+      const rName = chest.rarity?.name || "Encuentro";
+      showToast(`${isEnemy ? `${crewTitle} · ` : ""}${chest.title} · ${rName}`);
     });
     chestMarkerMap.set(chest.id, m);
   }
@@ -640,8 +656,8 @@ export function renderBuffs() {
   const strip = document.getElementById("buffStrip");
   if (!strip) return;
   const wanted = getWantedTier();
-  const shields = state.inventory.shield || 0;
-  const magnets = (state.inventory.magnet || 0) + (state.magnetCharges || 0);
+  const shields = state.inventory?.shield || 0;
+  const magnets = (state.inventory?.magnet || 0) + (state.magnetCharges || 0);
   const terrCount = (state.territories || []).length;
   const curWeather = getCurrentWeatherObj();
   const cyc = getSevenDayCycleInfo();
@@ -684,7 +700,7 @@ export function updateQuestAlertDot() {
   const dot = document.getElementById("questDot");
   if (!dot) return;
   const todayKey = getLocalDayKey();
-  const hasClaimable = state.missions.some(m => !m.claimed && m.progress >= m.target);
+  const hasClaimable = (state.missions || []).some(m => !m.claimed && m.progress >= m.target);
   const cyc = getSevenDayCycleInfo();
   const todayCycleObj = cyc.days.find(d => d.dayKey === todayKey);
   const dailyReady = Boolean(todayCycleObj && !todayCycleObj.claimed);
@@ -721,7 +737,7 @@ function startWobbleLoopIfNeeded() {
 
 export function updateHud() {
   const berriesEl = document.getElementById("berriesCount");
-  if (berriesEl) berriesEl.textContent = state.berries.toLocaleString("es-ES");
+  if (berriesEl) berriesEl.textContent = (state.berries || 0).toLocaleString("es-ES");
   const gpsStatusEl = document.getElementById("gpsStatus");
   if (gpsStatusEl) gpsStatusEl.textContent = state.hasRealGps ? "GPS" : "Prueba";
   const titleObj = getEquippedTitleObj();
@@ -750,14 +766,14 @@ export function updateHud() {
       target = pool[0];
     } else if (state.logPoseMode === "valuable") {
       target = openChests.reduce((best, curr) => {
-        const rb = rank[best.rarity.id] || 1;
-        const rc = rank[curr.rarity.id] || 1;
+        const rb = rank[best.rarity?.id] || 1;
+        const rc = rank[curr.rarity?.id] || 1;
         if (rc !== rb) return rc > rb ? curr : best;
         return distanceMeters(state.lat, state.lon, curr.lat, curr.lon) <
                distanceMeters(state.lat, state.lon, best.lat, best.lon) ? curr : best;
       });
     } else if (state.logPoseMode === "enemy") {
-      const enemies = openChests.filter(c => c.rarity.kind === "enemy");
+      const enemies = openChests.filter(c => c.rarity?.kind === "enemy");
       const pool = enemies.length ? enemies : openChests;
       target = pool.reduce((best, curr) =>
         distanceMeters(state.lat, state.lon, curr.lat, curr.lon) <
@@ -794,11 +810,13 @@ export function updateHud() {
 
   targetRouteLine.setLatLngs([[state.lat, state.lon], [target.lat, target.lon]]);
   const activeWeatherStyle = getCurrentWeatherObj();
+  const rarityKind = target.rarity?.kind;
+  const rarityId = target.rarity?.id;
   targetRouteLine.setStyle({
     color:
       target.chainMeta ? "#fbbf24" :
-      target.rarity.kind === "enemy" ? "#f87171" :
-      target.rarity.id === "cursed" ? "#c084fc" : (activeWeatherStyle.lineColor || "#38bdf8"),
+      rarityKind === "enemy" ? "#f87171" :
+      rarityId === "cursed" ? "#c084fc" : (activeWeatherStyle.lineColor || "#38bdf8"),
     dashArray: activeWeatherStyle.id === "storm" ? "4 7" : (activeWeatherStyle.id === "florian_fog" ? "2 9" : "7 8")
   });
 
@@ -821,18 +839,19 @@ export function updateHud() {
     ? baseArrowDeg + Math.sin(Date.now() / 240) * currentWobbleAmp
     : baseArrowDeg;
 
-  const sameLabel = target.title.trim().toLowerCase() === target.rarity.name.trim().toLowerCase();
+  const rarityName = target.rarity?.name || "Encuentro";
+  const sameLabel = target.title.trim().toLowerCase() === rarityName.trim().toLowerCase();
   const tName = document.getElementById("targetName");
   const tDist = document.getElementById("targetDist");
   const cArrow = document.getElementById("compassArrow");
-  if (tName) tName.textContent = sameLabel ? target.title : `${target.title} · ${target.rarity.name}`;
+  if (tName) tName.textContent = sameLabel ? target.title : `${target.title} · ${rarityName}`;
   if (tDist) tDist.textContent = `${Math.round(dist)} m · Rumbo ${Math.round(brg)}°`;
   if (cArrow) cArrow.style.transform = `rotate(${liveDeg}deg)`;
   startWobbleLoopIfNeeded();
 
   if (dist <= openRadius) {
-    const isEnemy = target.rarity.kind === "enemy";
-    const isCursed = target.rarity.id === "cursed";
+    const isEnemy = rarityKind === "enemy";
+    const isCursed = rarityId === "cursed";
     if (encounterCard) {
       encounterCard.classList.remove("enemy", "cursed");
       if (isEnemy) encounterCard.classList.add("enemy");
@@ -960,8 +979,6 @@ export function handleOrientation(e) {
   let heading = null;
   if (typeof e.webkitCompassHeading === "number" && !Number.isNaN(e.webkitCompassHeading)) {
     heading = e.webkitCompassHeading;
-  } else if (e.absolute && typeof e.alpha === "number") {
-    heading = (360 - e.alpha) % 360;
   } else if (typeof e.alpha === "number") {
     heading = (360 - e.alpha) % 360;
   }
@@ -981,11 +998,10 @@ export function startGpsWatch() {
   let initialGenerated = false;
   navigator.geolocation.watchPosition(
     pos => {
-      const firstFix = !state.hasRealGps;
       const acc = typeof pos.coords.accuracy === "number" ? pos.coords.accuracy : null;
       setPosition(pos.coords.latitude, pos.coords.longitude, true, acc);
       void ensureLandmarksCached(state.lat, state.lon);
-      if ((firstFix || !initialGenerated) && !initialGenerated) {
+      if (!initialGenerated) {
         initialGenerated = true;
         map.setView([state.lat, state.lon], 16);
         void onGenerateChests(8, false);
