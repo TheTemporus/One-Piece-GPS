@@ -773,43 +773,43 @@ textarea.json-box {
 }
 
 .buff-tag.weather-tag {
-  background: rgba(56, 189, 248, 0.2);
-  border-color: rgba(56, 189, 248, 0.45);
+  background: linear-gradient(0deg, rgba(56, 189, 248, 0.22), rgba(56, 189, 248, 0.22)), #0b1324;
+  border-color: rgba(56, 189, 248, 0.55);
   color: #bae6fd;
 }
 
 body.weather-storm .buff-tag.weather-tag {
-  background: rgba(248, 113, 113, 0.22);
-  border-color: rgba(248, 113, 113, 0.48);
+  background: linear-gradient(0deg, rgba(248, 113, 113, 0.24), rgba(248, 113, 113, 0.24)), #0b1324;
+  border-color: rgba(248, 113, 113, 0.58);
   color: #fecaca;
 }
 
 body.weather-gold_rush .buff-tag.weather-tag {
-  background: rgba(251, 191, 36, 0.24);
-  border-color: rgba(251, 191, 36, 0.52);
+  background: linear-gradient(0deg, rgba(251, 191, 36, 0.26), rgba(251, 191, 36, 0.26)), #0b1324;
+  border-color: rgba(251, 191, 36, 0.62);
   color: #fde68a;
 }
 
 body.weather-tail_wind .buff-tag.weather-tag {
-  background: rgba(52, 211, 153, 0.22);
-  border-color: rgba(52, 211, 153, 0.48);
+  background: linear-gradient(0deg, rgba(52, 211, 153, 0.24), rgba(52, 211, 153, 0.24)), #0b1324;
+  border-color: rgba(52, 211, 153, 0.58);
   color: #a7f3d0;
 }
 
 body.weather-florian_fog .buff-tag.weather-tag {
-  background: rgba(203, 213, 225, 0.2);
-  border-color: rgba(203, 213, 225, 0.45);
+  background: linear-gradient(0deg, rgba(203, 213, 225, 0.22), rgba(203, 213, 225, 0.22)), #0b1324;
+  border-color: rgba(203, 213, 225, 0.55);
   color: #e2e8f0;
 }
 
 body.weather-volcanic_sea .buff-tag.weather-tag {
-  background: rgba(251, 113, 133, 0.24);
-  border-color: rgba(251, 113, 133, 0.5);
+  background: linear-gradient(0deg, rgba(251, 113, 133, 0.26), rgba(251, 113, 133, 0.26)), #0b1324;
+  border-color: rgba(251, 113, 133, 0.6);
   color: #fecdd3;
 }
 
 body.weather-calm_belt .buff-tag.weather-tag {
-  background: rgba(45, 212, 191, 0.22);
-  border-color: rgba(45, 212, 191, 0.48);
+  background: linear-gradient(0deg, rgba(45, 212, 191, 0.24), rgba(45, 212, 191, 0.24)), #0b1324;
+  border-color: rgba(45, 212, 191, 0.58);
   color: #99f6e4;
 }
