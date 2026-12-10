@@ -64,6 +64,22 @@ let mapLongPressTimer = null;
 let mapLongPressFired = false;
 let lastRangeAlertKey = "";
 
+function getDiceRemainingMs(nowTs = Date.now()) {
+  return Math.max(0, DICE_COOLDOWN_MS - (nowTs - (state.lastDiceRollAt || 0)));
+}
+
+function syncDiceVisibility(nowTs = Date.now()) {
+  const respawnBtn = document.getElementById("respawnBtn");
+  if (!respawnBtn) return;
+  const activeTab = document.querySelector(".dock-btn.active")?.dataset.tab;
+  const hideByTab = activeTab === "quests" || activeTab === "bag" || activeTab === "shop" || activeTab === "config";
+  const onCooldown = getDiceRemainingMs(nowTs) > 0;
+  const shouldHide = hideByTab || onCooldown;
+
+  respawnBtn.classList.toggle("is-hidden", shouldHide);
+  respawnBtn.disabled = onCooldown;
+}
+
 function clearPokestopTimer() {
   if (activePokestopTimer) {
     clearTimeout(activePokestopTimer);
@@ -1272,7 +1288,6 @@ function investInTerritoryTribute(terrId) {
     return;
   }
   state.berries -= stake;
-  // Riesgo pirata minimalista: 70% mejora el retorno siguiente, 30% asalto pirata pierde la reinversión
   const pirateAmbush = Math.random() < 0.30;
   if (pirateAmbush) {
     t.pendingInvestment = 0;
@@ -2048,6 +2063,7 @@ function updateHud() {
   updateQuestAlertDot();
   syncWeatherVisualEffects();
   renderBuffs();
+  syncDiceVisibility();
 
   const openChests = getFilteredChests();
   const rank = { cursed: 5, gold: 4, enemy: 3, silver: 2, wood: 1 };
@@ -2171,6 +2187,10 @@ setInterval(() => {
   const deg = baseArrowDeg + Math.sin(Date.now() / 240) * currentWobbleAmp;
   arrowEl.style.transform = `rotate(${deg}deg)`;
 }, 60);
+
+setInterval(() => {
+  syncDiceVisibility();
+}, 2000);
 
 function applyPositionToMap(lat, lon, accMeters = null) {
   playerMarker.setLatLng([lat, lon]);
@@ -3026,10 +3046,9 @@ function setActiveTab(tab) {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   });
   const centerBtn = document.getElementById("centerBtn");
-  const respawnBtn = document.getElementById("respawnBtn");
   const hideFabs = tab === "quests" || tab === "bag" || tab === "shop" || tab === "config";
   if (centerBtn) centerBtn.classList.toggle("is-hidden", hideFabs);
-  if (respawnBtn) respawnBtn.classList.toggle("is-hidden", hideFabs);
+  syncDiceVisibility();
 
   if (tab === "chests") {
     closeSheet();
@@ -3057,12 +3076,14 @@ document.getElementById("centerBtn").addEventListener("click", () => {
 
 document.getElementById("respawnBtn").addEventListener("click", () => {
   const now = Date.now();
-  const rem = DICE_COOLDOWN_MS - (now - (state.lastDiceRollAt || 0));
+  const rem = getDiceRemainingMs(now);
   if (rem > 0) {
+    syncDiceVisibility(now);
     showToast(`🎲 Dado disponible cada 30 min · Espera ${formatRemainingMs(rem)}`);
     return;
   }
   state.lastDiceRollAt = now;
+  syncDiceVisibility(now);
   saveProgress();
   generateChests(8, false);
   maybeTriggerRandomBusterCall();
