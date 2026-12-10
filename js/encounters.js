@@ -77,10 +77,31 @@ import {
 const BUSTER_CALL_COOLDOWN_MS = 18 * 60 * 1000;
 let lastRandomBusterCallAt = 0;
 let activePokestopTimer = null;
+let isClosingSheetInternally = false;
 
 let onRenderMissionsSheet = () => {};
 let onRenderInventorySheet = () => {};
 let onRenderShopSheet = () => {};
+
+export function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function escapeJsAttr(str) {
+  return String(str ?? "")
+    .replace(/\/g, "\\")
+    .replace(/'/g, "\'")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "\x3c")
+    .replace(/>/g, "\x3e")
+    .replace(/\n/g, " ")
+    .replace(/\r/g, " ");
+}
 
 export function registerEncounterSheetHooks(hooks = {}) {
   if (typeof hooks.onRenderMissionsSheet === "function") onRenderMissionsSheet = hooks.onRenderMissionsSheet;
@@ -91,7 +112,6 @@ export function registerEncounterSheetHooks(hooks = {}) {
 export function getDiceRemainingMs(nowTs = Date.now()) {
   const lastRoll = Number(state.lastDiceRollAt || 0);
   if (!Number.isFinite(lastRoll) || lastRoll <= 0) return 0;
-  // Evita que un reloj atrasado o un valor futuro bloquee el dado indefinidamente
   const elapsed = nowTs - lastRoll;
   if (elapsed < 0) {
     state.lastDiceRollAt = 0;
@@ -109,11 +129,18 @@ export function clearPokestopTimer() {
   }
 }
 
-export function cancelMinigame() {
+export function cancelMinigame(skipCloseSheet = false) {
   clearActiveMinigame();
   clearPokestopTimer();
   state.allInStake = 0;
-  closeSheet();
+  if (!skipCloseSheet && !isClosingSheetInternally) {
+    isClosingSheetInternally = true;
+    try {
+      closeSheet();
+    } finally {
+      isClosingSheetInternally = false;
+    }
+  }
   showToast("Encuentro aplazado (sigue en el mapa)");
 }
 
@@ -171,7 +198,6 @@ async function hasWaterNearPointOverpass(lat, lon, radiusM = WATER_CHECK_RADIUS_
     waterCheckCache.set(key, { hasWater: found, at: Date.now() });
     return found;
   } catch (_) {
-    // Si Overpass tarda o falla, no bloqueamos la generación ni el juego
     return false;
   } finally {
     clearTimeout(timer);
@@ -226,7 +252,7 @@ async function pickLandPointAround(centerLat, centerLon, minR = 65, maxR = 260, 
   return fallbackPt;
 }
 
-export function stepEnemiesPatrol() {
+export async function stepEnemiesPatrol() {
   if (!Array.isArray(state.chests) || !state.chests.length) return;
   const maxLeashRadius = Math.max((state.radiusMeters || 650) + 140, 720);
   let movedAny = false;
@@ -245,6 +271,9 @@ export function stepEnemiesPatrol() {
       const bearingBackToPlayer = bearingDegrees(node.lat, node.lon, state.lat, state.lon);
       nextPt = offsetLatLonMeters(node.lat, node.lon, Math.min(stepMeters, distFromPlayer - maxLeashRadius * 0.8), bearingBackToPlayer);
     }
+
+    const onLand = await isLikelyOnLand(nextPt.lat, nextPt.lon);
+    if (!onLand) continue;
 
     node.lat = nextPt.lat;
     node.lon = nextPt.lon;
@@ -348,7 +377,12 @@ function tryCollectDevilFruit(chest) {
 
 export function getSupplyRemainingMs(post) {
   if (!post || !post.lastSpinAt) return 0;
-  return Math.max(0, SUPPLY_COOLDOWN_MS - (Date.now() - post.lastSpinAt));
+  const elapsed = Date.now() - post.lastSpinAt;
+  if (elapsed < 0) {
+    post.lastSpinAt = 0;
+    return 0;
+  }
+  return Math.max(0, SUPPLY_COOLDOWN_MS - elapsed);
 }
 
 export async function ensureSupplyPostsAround(lat, lon) {
@@ -513,8 +547,8 @@ export function spinSupplyPost(postId) {
     }
     if (resultEl) {
       resultEl.innerHTML = `
-        <div class="card-title" style="color:#6ee7b7;">¡Botín recogido: +${berriesGain} Berries${itemMsg}!</div>
-        <div class="card-sub">Enfriamiento de 15 min activado · ${eggBonus ? `🥚 ${eggBonus.label}` : "Parada girada al estilo Poképarada"}</div>
+        <div class="card-title" style="color:#6ee7b7;">¡Botín recogido: +${berriesGain} Berries${escapeHtml(itemMsg)}!</div>
+        <div class="card-sub">Enfriamiento de 15 min activado · ${eggBonus ? `🥚 ${escapeHtml(eggBonus.label)}` : "Parada girada al estilo Poképarada"}</div>
       `;
     }
     showToast(`⚓ ${post.name}: +${berriesGain} Berries${itemMsg}`);
@@ -531,10 +565,11 @@ export function openSupplyPostModal(postId) {
   const rem = getSupplyRemainingMs(post);
   const ready = rem <= 0;
   const glyph = post.emoji || "⚓";
+  const safeId = escapeJsAttr(post.id);
 
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin:0;">${glyph} ${post.name}</h3>
+      <h3 style="margin:0;">${escapeHtml(glyph)} ${escapeHtml(post.name)}</h3>
       <button class="close-btn" onclick="cancelMinigame()">✕</button>
     </div>
     <div class="card-sub" style="margin-top:0;margin-bottom:10px;">
@@ -543,8 +578,8 @@ export function openSupplyPostModal(postId) {
     <div class="pokestop-arena" id="pokestopArena">
       <div class="pokestop-halo"></div>
       <div class="pokestop-sparkles" id="pokestopSparkles">${ready ? "✦ ⚓ ✨" : "⏳ 15:00"}</div>
-      <div class="pokestop-medallion" id="pokestopMedallion" data-spinning="0" onclick="${ready && inReach ? `spinSupplyPost('${post.id}')` : ""}">
-        <span class="med-glyph">${ready ? glyph : "⏳"}</span>
+      <div class="pokestop-medallion" id="pokestopMedallion" data-spinning="0" onclick="${ready && inReach ? `spinSupplyPost('${safeId}')` : ""}">
+        <span class="med-glyph">${ready ? escapeHtml(glyph) : "⏳"}</span>
         <span class="med-sub" id="pokestopSub">${!inReach ? "LEJOS" : (ready ? "TOCA / GIRA" : formatRemainingMs(rem))}</span>
       </div>
       <div id="pokestopResult">
@@ -552,7 +587,7 @@ export function openSupplyPostModal(postId) {
       </div>
     </div>
     <div class="control-row">
-      <button class="btn-gold" style="flex:1;" ${(!ready || !inReach) ? "disabled" : ""} onclick="spinSupplyPost('${post.id}')">${!inReach ? `Acércate (${d} m)` : (ready ? "🎡 Girar medallón" : `Enfriamiento (${formatRemainingMs(rem)})`)}</button>
+      <button class="btn-gold" style="flex:1;" ${(!ready || !inReach) ? "disabled" : ""} onclick="spinSupplyPost('${safeId}')">${!inReach ? `Acércate (${d} m)` : (ready ? "🎡 Girar medallón" : `Enfriamiento (${formatRemainingMs(rem)})`)}</button>
       <button class="btn-secondary" onclick="closeSheet()">Cerrar</button>
     </div>
   `);
@@ -653,7 +688,8 @@ function claimTerritoryForEnemyChest(chest) {
 export function renameTerritory(terrId) {
   const t = (state.territories || []).find(x => x.id === terrId);
   if (!t) return;
-  const input = document.getElementById(`terrNameInput_${terrId}`);
+  const inputs = [...document.querySelectorAll("input[data-terr-input]")];
+  const input = inputs.find(el => el.dataset.terrInput === terrId);
   const val = (input?.value || "").trim();
   t.customName = val;
   saveProgress();
@@ -1005,7 +1041,12 @@ export function claimMission(missionId) {
 
 export function finalizeEncounter(chest, won, reasonText = "") {
   if (!chest || chest.opened) return;
-  closeSheet();
+  isClosingSheetInternally = true;
+  try {
+    closeSheet();
+  } finally {
+    isClosingSheetInternally = false;
+  }
   syncDailyTracker();
   const isEnemy = chest.rarity.kind === "enemy" || Boolean(chest.isAmbush);
   const wanted = getWantedTier();
@@ -1225,18 +1266,19 @@ export function openChest(chestId) {
   );
   const canStake50 = state.berries >= 50;
   const canStake100 = state.berries >= 100;
+  const safeId = escapeJsAttr(chest.id);
   if (state.berries >= 50) {
     openSheet(`
       <div class="sheet-head">
-        <h3 style="margin:0;">${chest.isAmbush ? "⚠️" : chest.rarity.emoji} ${chest.title}</h3>
+        <h3 style="margin:0;">${escapeHtml(chest.isAmbush ? "⚠️" : chest.rarity.emoji)} ${escapeHtml(chest.title)}</h3>
         <button class="close-btn" onclick="cancelMinigame()">✕</button>
       </div>
-      <p class="card-sub" style="margin-top:4px;">${chest.rarity.name}${chest.isAmbush ? " · ¡Emboscada (+25% botín / +20% riesgo)!" : ""} · ${isFirstVisitSpot ? "🆕 Zona nueva (+15% botín)" : "Zona explorada"}</p>
+      <p class="card-sub" style="margin-top:4px;">${escapeHtml(chest.rarity.name)}${chest.isAmbush ? " · ¡Emboscada (+25% botín / +20% riesgo)!" : ""} · ${isFirstVisitSpot ? "🆕 Zona nueva (+15% botín)" : "Zona explorada"}</p>
       <p class="card-sub">¿Quieres jugar normal o meter un reto <strong>A Todo o Nada</strong> con extra de Berries si ganas?</p>
       <div class="control-row">
-        <button class="btn-gold" onclick="launchEncounterMinigame('${chest.id}', 0)">Entrar normal</button>
-        <button class="btn-secondary" ${!canStake50 ? "disabled" : ""} onclick="launchEncounterMinigame('${chest.id}', 50)">🎲 Apostar 50 (+75)</button>
-        <button class="btn-secondary" ${!canStake100 ? "disabled" : ""} onclick="launchEncounterMinigame('${chest.id}', 100)">🔥 Apostar 100 (+150)</button>
+        <button class="btn-gold" onclick="launchEncounterMinigame('${safeId}', 0)">Entrar normal</button>
+        <button class="btn-secondary" ${!canStake50 ? "disabled" : ""} onclick="launchEncounterMinigame('${safeId}', 50)">🎲 Apostar 50 (+75)</button>
+        <button class="btn-secondary" ${!canStake100 ? "disabled" : ""} onclick="launchEncounterMinigame('${safeId}', 100)">🔥 Apostar 100 (+150)</button>
       </div>
     `);
     return;
@@ -1395,7 +1437,7 @@ export function togglePinMemory(idx) {
 }
 
 registerUiCoreHooks({
-  onBeforeCancelMinigame: cancelMinigame
+  onBeforeCancelMinigame: () => cancelMinigame(true)
 });
 
 registerMapUiHooks({

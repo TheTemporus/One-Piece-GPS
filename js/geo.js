@@ -1,5 +1,8 @@
 import { POI_CACHE_KEY, POI_MATCH_METERS } from "./state.js";
 
+const osmCandidatesCache = new Map();
+const shopStopCache = new Map();
+
 export function distanceMeters(lat1, lon1, lat2, lon2) {
   const R = 6371000;
   const toRad = d => (d * Math.PI) / 180;
@@ -33,6 +36,12 @@ export async function fetchOsmCandidates(lat, lon, radius) {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return [];
   }
+  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${radius}`;
+  const cached = osmCandidatesCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 5 * 60 * 1000) {
+    return cached.pts;
+  }
+
   const query = `
     [out:json][timeout:8];
     (
@@ -54,6 +63,7 @@ export async function fetchOsmCandidates(lat, lon, radius) {
       pts.push({ lat: cLat, lon: cLon });
     }
   }
+  osmCandidatesCache.set(cacheKey, { pts, at: Date.now() });
   return pts;
 }
 
@@ -61,6 +71,12 @@ export async function fetchShopStopCandidates(lat, lon, radius = 950) {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return [];
   }
+  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${radius}`;
+  const cached = shopStopCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
+    return cached.stops;
+  }
+
   const query = `
     [out:json][timeout:8];
     (
@@ -106,6 +122,7 @@ export async function fetchShopStopCandidates(lat, lon, radius = 950) {
         emoji
       });
     }
+    shopStopCache.set(cacheKey, { stops, at: Date.now() });
     return stops;
   } catch (_) {
     return [];

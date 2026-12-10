@@ -74,7 +74,11 @@ function setActiveTab(tab) {
 
 document.getElementById("modalBackdrop")?.addEventListener("click", e => {
   if (e.target === document.getElementById("modalBackdrop")) {
-    window.cancelMinigame ? window.cancelMinigame() : document.getElementById("modalBackdrop")?.classList.remove("open");
+    if (typeof window.cancelMinigame === "function") {
+      window.cancelMinigame();
+    } else {
+      document.getElementById("modalBackdrop")?.classList.remove("open");
+    }
   }
 });
 
@@ -143,7 +147,7 @@ setInterval(() => {
 }, AUTO_SPAWN_INTERVAL_MS);
 
 setInterval(() => {
-  stepEnemiesPatrol();
+  void stepEnemiesPatrol();
 }, ENEMY_PATROL_INTERVAL_MS);
 
 startMapUiLoops();

@@ -35,6 +35,24 @@ import {
   updateGpsWarningBanner
 } from "./ui-core.js";
 
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function escapeJsAttr(str) {
+  return String(str ?? "")
+    .replace(/\/g, "\\")
+    .replace(/'/g, "\'")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "\x3c")
+    .replace(/>/g, "\x3e");
+}
+
 let baseArrowDeg = 0;
 let currentWobbleAmp = 0;
 let mapLongPressTimer = null;
@@ -42,6 +60,7 @@ let mapLongPressFired = false;
 let lastRangeAlertKey = "";
 let showMemoryPins = true;
 let memoryFilterMode = "all";
+let wobbleRafId = null;
 
 let onGetDiceRemainingMs = () => 0;
 let onGetFilteredChests = () => (state.chests || []).filter(c => !c.opened);
@@ -115,7 +134,6 @@ export function syncMapFloatingButtons(nowTs = Date.now()) {
   const remainingMs = onGetDiceRemainingMs(nowTs);
   const onCooldown = remainingMs > 0;
 
-  // Cuando el dado está en cooldown no debe mostrarse
   const shouldHideDice = onCooldown;
   respawnBtn.classList.toggle("is-hidden", shouldHideDice);
   respawnBtn.classList.toggle("is-cooldown", onCooldown);
@@ -183,8 +201,8 @@ export function applyPointerVisualStyle() {
     el.style.setProperty("--pointer-color", st.color);
     el.style.setProperty("--pointer-glow", st.glow);
     el.style.setProperty("--pointer-ring", st.ringColor || "#ffffff");
-    el.className = `player-marker shape-${st.shape || "circle"}`;
-    el.innerHTML = `<span>${st.emoji}</span>`;
+    el.className = `player-marker shape-${escapeHtml(st.shape || "circle")}`;
+    el.innerHTML = `<span>${escapeHtml(st.emoji)}</span>`;
   }
   const arrowEl = document.getElementById("compassArrow");
   if (arrowEl) {
@@ -231,6 +249,7 @@ const memoryLayerGroup = L.layerGroup().addTo(map);
 const supplyLayerGroup = L.layerGroup().addTo(map);
 const chestLayerGroup = L.layerGroup().addTo(map);
 const localRadarLayerGroup = L.layerGroup().addTo(map);
+const chestMarkerMap = new Map();
 
 map.on("click", e => {
   if (mapLongPressFired) {
@@ -306,13 +325,14 @@ export function handleMapLongPress(lat, lon) {
 
   const rowsHtml = nearbyTreasures.map(c => {
     const d = Math.round(distanceMeters(lat, lon, c.lat, c.lon));
+    const safeId = escapeJsAttr(c.id);
     return `
       <div class="card-row">
         <div>
-          <div class="card-title">${c.rarity.emoji} ${c.title}</div>
-          <div class="card-sub">${c.rarity.name} · A ${d} m del centro del radar</div>
+          <div class="card-title">${escapeHtml(c.rarity.emoji)} ${escapeHtml(c.title)}</div>
+          <div class="card-sub">${escapeHtml(c.rarity.name)} · A ${d} m del centro del radar</div>
         </div>
-        <button class="btn-gold" onclick="collectTreasureFromLocalRadar('${c.id}')">Recoger</button>
+        <button class="btn-gold" onclick="collectTreasureFromLocalRadar('${safeId}')">Recoger</button>
       </div>
     `;
   }).join("");
@@ -368,29 +388,35 @@ export function recordDailyRoutePoint(lat, lon) {
 }
 
 export function openClassicRadarModal() {
-  const openItems = (state.chests || []).filter(c => !c.opened).map(c => ({
-    id: c.id,
-    kind: c.rarity?.kind === "enemy" ? "Enemigo" : "Tesoro",
-    glyph: c.chainMeta ? "🗺️" : c.rarity.emoji,
-    title: c.title,
-    sub: c.rarity.name,
-    lat: c.lat,
-    lon: c.lon,
-    dist: Math.round(distanceMeters(state.lat, state.lon, c.lat, c.lon)),
-    selectAction: `selectRadarTarget('${c.id}', ${c.lat}, ${c.lon})`
-  }));
+  const openItems = (state.chests || []).filter(c => !c.opened).map(c => {
+    const safeId = escapeJsAttr(c.id);
+    return {
+      id: c.id,
+      kind: c.rarity?.kind === "enemy" ? "Enemigo" : "Tesoro",
+      glyph: c.chainMeta ? "🗺️" : c.rarity.emoji,
+      title: c.title,
+      sub: c.rarity.name,
+      lat: c.lat,
+      lon: c.lon,
+      dist: Math.round(distanceMeters(state.lat, state.lon, c.lat, c.lon)),
+      selectAction: `selectRadarTarget('${safeId}', ${c.lat}, ${c.lon})`
+    };
+  });
 
-  const stopItems = (state.supplyPosts || []).map(p => ({
-    id: p.id,
-    kind: "Encuentro / Faro",
-    glyph: p.emoji || "⚓",
-    title: p.name,
-    sub: "Punto de encuentro y suministros",
-    lat: p.lat,
-    lon: p.lon,
-    dist: Math.round(distanceMeters(state.lat, state.lon, p.lat, p.lon)),
-    selectAction: `selectRadarStop('${p.id}', ${p.lat}, ${p.lon})`
-  }));
+  const stopItems = (state.supplyPosts || []).map(p => {
+    const safeId = escapeJsAttr(p.id);
+    return {
+      id: p.id,
+      kind: "Encuentro / Faro",
+      glyph: p.emoji || "⚓",
+      title: p.name,
+      sub: "Punto de encuentro y suministros",
+      lat: p.lat,
+      lon: p.lon,
+      dist: Math.round(distanceMeters(state.lat, state.lon, p.lat, p.lon)),
+      selectAction: `selectRadarStop('${safeId}', ${p.lat}, ${p.lon})`
+    };
+  });
 
   const all = [...openItems, ...stopItems].sort((a, b) => a.dist - b.dist);
 
@@ -406,8 +432,8 @@ export function openClassicRadarModal() {
       ? all.map(item => `
           <div class="card-row">
             <div>
-              <div class="card-title">${item.glyph} ${item.title} <span class="badge badge-silver">${item.kind}</span></div>
-              <div class="card-sub">${item.sub} · Distancia: <strong>${item.dist} m</strong></div>
+              <div class="card-title">${escapeHtml(item.glyph)} ${escapeHtml(item.title)} <span class="badge badge-silver">${escapeHtml(item.kind)}</span></div>
+              <div class="card-sub">${escapeHtml(item.sub)} · Distancia: <strong>${item.dist} m</strong></div>
             </div>
             <button class="btn-gold" onclick="${item.selectAction}">Seleccionar</button>
           </div>
@@ -438,9 +464,11 @@ export function renderSupplyPosts() {
     const rem = onGetSupplyRemainingMs(post);
     const ready = rem <= 0;
     const stopGlyph = post.emoji || "⚓";
+    const bg = ready ? "rgba(14,165,233,0.9)" : "rgba(71,85,105,0.75)";
+    const border = ready ? "#7dd3fc" : "#94a3b8";
     const icon = L.divIcon({
       className: "",
-      html: `<div class="chest-marker" style="background:${ready ? "rgba(14,165,233,0.9)" : "rgba(71,85,105,0.75)"};border-color:${ready ? "#7dd3fc" : "#94a3b8"};">${ready ? stopGlyph : "⏳"}</div>`,
+      html: `<div class="chest-marker" style="background:${bg};border-color:${border};">${escapeHtml(ready ? stopGlyph : "⏳")}</div>`,
       iconSize: [32, 32],
       iconAnchor: [16, 16]
     });
@@ -485,16 +513,16 @@ export function renderMemories() {
       : "Recuerdo";
     const glowClass = item.pinned ? " pinned-glow" : (item.highlight ? " landmark-glow" : "");
     const pinGlyph = item.pinned ? "📌" : (item.highlight ? "🏛️" : "📍");
-    const placeLine = `<br/><span style="color:#93c5fd;font-size:11px;">📌 ${getMemoryPlaceText(item)}</span>`;
-    const coordsLine = `<br/><span style="color:#cbd5e1;font-size:10.5px;">🌐 ${formatMemoryCoords(item.lat, item.lon)}</span>`;
+    const placeLine = `<br/><span style="color:#93c5fd;font-size:11px;">📌 ${escapeHtml(getMemoryPlaceText(item))}</span>`;
+    const coordsLine = `<br/><span style="color:#cbd5e1;font-size:10.5px;">🌐 ${escapeHtml(formatMemoryCoords(item.lat, item.lon))}</span>`;
     const icon = L.divIcon({
       className: "",
-      html: `<div class="memory-marker${glowClass}">${pinGlyph}</div>`,
+      html: `<div class="memory-marker${glowClass}">${escapeHtml(pinGlyph)}</div>`,
       iconSize: [28, 28],
       iconAnchor: [14, 14]
     });
     L.marker([item.lat, item.lon], { icon })
-      .bindPopup(`<strong>${pinGlyph} ${item.title}</strong><br/><span style="font-size:12px;">${item.rarity || "Encuentro"} · ${whenStr}</span>${placeLine}${coordsLine}`)
+      .bindPopup(`<strong>${escapeHtml(pinGlyph)} ${escapeHtml(item.title)}</strong><br/><span style="font-size:12px;">${escapeHtml(item.rarity || "Encuentro")} · ${escapeHtml(whenStr)}</span>${placeLine}${coordsLine}`)
       .addTo(memoryLayerGroup);
   }
 }
@@ -529,7 +557,7 @@ export function renderTerritories() {
       dashArray: "5 5",
       interactive: false
     })
-      .bindTooltip(`🏴‍☠️ ${label} (Nv.${t.level || 1} · ${rad}m · +${t.income || 25} 💰)${distTag}`, { direction: "top" })
+      .bindTooltip(`🏴‍☠️ ${escapeHtml(label)} (Nv.${t.level || 1} · ${rad}m · +${t.income || 25} 💰)${escapeHtml(distTag)}`, { direction: "top" })
       .addTo(territoryLayerGroup);
   }
 }
@@ -542,9 +570,30 @@ export function focusTerritoryMarkerOnMap(terrId) {
   showToast(`📍 Marcador centrado en ${onGetTerritoryDisplayName(t)}`);
 }
 
+function buildChestSignature(chest) {
+  const isEnemy = chest.rarity?.kind === "enemy";
+  const glowClass =
+    chest.chainMeta ? " gold-glow" :
+    isEnemy ? " enemy-glow" :
+    chest.rarity.id === "gold" ? " gold-glow" :
+    chest.rarity.id === "cursed" ? " cursed-glow" : "";
+  const glyph = chest.chainMeta ? "🗺️" : chest.rarity.emoji;
+  const crewTitle = isEnemy ? (chest.ambushRaider || chest.rarity?.name || chest.title) : "";
+  return `${glowClass}|${glyph}|${crewTitle}|${isEnemy ? 1 : 0}`;
+}
+
 export function renderChests() {
-  chestLayerGroup.clearLayers();
-  for (const chest of onGetFilteredChests()) {
+  const visibleChests = onGetFilteredChests();
+  const nextIds = new Set(visibleChests.map(c => c.id));
+
+  for (const [id, marker] of chestMarkerMap.entries()) {
+    if (!nextIds.has(id)) {
+      chestLayerGroup.removeLayer(marker);
+      chestMarkerMap.delete(id);
+    }
+  }
+
+  for (const chest of visibleChests) {
     const isEnemy = chest.rarity?.kind === "enemy";
     const glowClass =
       chest.chainMeta ? " gold-glow" :
@@ -553,9 +602,21 @@ export function renderChests() {
       chest.rarity.id === "cursed" ? " cursed-glow" : "";
     const glyph = chest.chainMeta ? "🗺️" : chest.rarity.emoji;
     const crewTitle = isEnemy ? (chest.ambushRaider || chest.rarity?.name || chest.title) : "";
+    const sig = buildChestSignature(chest);
+
+    const existing = chestMarkerMap.get(chest.id);
+    if (existing && existing._glSig === sig) {
+      existing.setLatLng([chest.lat, chest.lon]);
+      continue;
+    }
+    if (existing) {
+      chestLayerGroup.removeLayer(existing);
+      chestMarkerMap.delete(chest.id);
+    }
+
     const html = isEnemy
-      ? `<div class="enemy-map-pin"><span class="enemy-crew-label">${crewTitle}</span><div class="chest-marker${glowClass}">${glyph}</div></div>`
-      : `<div class="chest-marker${glowClass}">${glyph}</div>`;
+      ? `<div class="enemy-map-pin"><span class="enemy-crew-label">${escapeHtml(crewTitle)}</span><div class="chest-marker${glowClass}">${escapeHtml(glyph)}</div></div>`
+      : `<div class="chest-marker${glowClass}">${escapeHtml(glyph)}</div>`;
     const icon = L.divIcon({
       className: "",
       html,
@@ -563,12 +624,15 @@ export function renderChests() {
       iconAnchor: isEnemy ? [60, 28] : [17, 17]
     });
     const m = L.marker([chest.lat, chest.lon], { icon }).addTo(chestLayerGroup);
+    m._glSig = sig;
     m.on("click", e => {
       L.DomEvent.stopPropagation(e);
       state.selectedChestId = chest.id;
+      saveProgress();
       updateHud();
       showToast(`${isEnemy ? `${crewTitle} · ` : ""}${chest.title} · ${chest.rarity.name}`);
     });
+    chestMarkerMap.set(chest.id, m);
   }
 }
 
@@ -595,7 +659,7 @@ export function renderBuffs() {
   if (state.frenzyCharges > 0) chips.push({ text: `🍖 +20% (${state.frenzyCharges})`, cls: "gold-tag", detailKey: "frenzy" });
   if (state.localRadarActiveUntil && Date.now() < state.localRadarActiveUntil) chips.push({ text: `📡 Radar 95m`, cls: "shield-tag", detailKey: "local_radar" });
   if (state.lootBonusPct > 0) chips.push({ text: `⚓ +${state.lootBonusPct}%`, cls: "", detailKey: "loot_up" });
-  strip.innerHTML = chips.map(c => `<span class="buff-tag ${c.cls}" data-detail-key="${c.detailKey}">${c.text}</span>`).join("");
+  strip.innerHTML = chips.map(c => `<span class="buff-tag ${escapeHtml(c.cls)}" data-detail-key="${escapeHtml(c.detailKey)}">${escapeHtml(c.text)}</span>`).join("");
   strip.querySelectorAll("[data-detail-key]").forEach(el => {
     el.onclick = () => {
       showToast(getBuffDetailText(el.dataset.detailKey));
@@ -625,6 +689,34 @@ export function updateQuestAlertDot() {
   const todayCycleObj = cyc.days.find(d => d.dayKey === todayKey);
   const dailyReady = Boolean(todayCycleObj && !todayCycleObj.claimed);
   dot.classList.toggle("show", hasClaimable || dailyReady);
+}
+
+function stopWobbleLoop() {
+  if (wobbleRafId !== null) {
+    cancelAnimationFrame(wobbleRafId);
+    wobbleRafId = null;
+  }
+}
+
+function startWobbleLoopIfNeeded() {
+  if (currentWobbleAmp <= 0) {
+    stopWobbleLoop();
+    return;
+  }
+  if (wobbleRafId !== null) return;
+  const tick = () => {
+    if (currentWobbleAmp <= 0) {
+      wobbleRafId = null;
+      return;
+    }
+    const arrowEl = document.getElementById("compassArrow");
+    if (arrowEl) {
+      const deg = baseArrowDeg + Math.sin(Date.now() / 240) * currentWobbleAmp;
+      arrowEl.style.transform = `rotate(${deg}deg)`;
+    }
+    wobbleRafId = requestAnimationFrame(tick);
+  };
+  wobbleRafId = requestAnimationFrame(tick);
 }
 
 export function updateHud() {
@@ -688,6 +780,7 @@ export function updateHud() {
   if (!target) {
     baseArrowDeg = 0;
     currentWobbleAmp = 0;
+    stopWobbleLoop();
     const tName = document.getElementById("targetName");
     const tDist = document.getElementById("targetDist");
     const cArrow = document.getElementById("compassArrow");
@@ -735,6 +828,7 @@ export function updateHud() {
   if (tName) tName.textContent = sameLabel ? target.title : `${target.title} · ${target.rarity.name}`;
   if (tDist) tDist.textContent = `${Math.round(dist)} m · Rumbo ${Math.round(brg)}°`;
   if (cArrow) cArrow.style.transform = `rotate(${liveDeg}deg)`;
+  startWobbleLoopIfNeeded();
 
   if (dist <= openRadius) {
     const isEnemy = target.rarity.kind === "enemy";
@@ -838,7 +932,7 @@ export function setPosition(lat, lon, real = false, accMeters = null) {
   state.hasRealGps = real;
   state.accuracy = accMeters;
   applyPositionToMap(lat, lon, accMeters);
-  onEnsureSupplyPostsAround(lat, lon);
+  void onEnsureSupplyPostsAround(lat, lon);
   updateHud();
 }
 
@@ -881,7 +975,7 @@ export function handleOrientation(e) {
 export function startGpsWatch() {
   if (!("geolocation" in navigator)) {
     setGpsWarning("Este navegador no expone geolocalización; usando posición de prueba.");
-    onGenerateChests(8, false);
+    void onGenerateChests(8, false);
     return;
   }
   let initialGenerated = false;
@@ -890,11 +984,11 @@ export function startGpsWatch() {
       const firstFix = !state.hasRealGps;
       const acc = typeof pos.coords.accuracy === "number" ? pos.coords.accuracy : null;
       setPosition(pos.coords.latitude, pos.coords.longitude, true, acc);
-      ensureLandmarksCached(state.lat, state.lon);
+      void ensureLandmarksCached(state.lat, state.lon);
       if ((firstFix || !initialGenerated) && !initialGenerated) {
         initialGenerated = true;
         map.setView([state.lat, state.lon], 16);
-        onGenerateChests(8, false);
+        void onGenerateChests(8, false);
       }
     },
     err => {
@@ -902,7 +996,7 @@ export function startGpsWatch() {
       setGpsWarning(`Aviso GPS (${err.message || "señal no disponible"}). Posible fallo de cobertura o red.`);
       if (!initialGenerated) {
         initialGenerated = true;
-        onGenerateChests(8, false);
+        void onGenerateChests(8, false);
       }
       updateHud();
     },
@@ -925,14 +1019,6 @@ export async function toggleFullscreenMode() {
 }
 
 export function startMapUiLoops() {
-  setInterval(() => {
-    if (currentWobbleAmp <= 0) return;
-    const arrowEl = document.getElementById("compassArrow");
-    if (!arrowEl) return;
-    const deg = baseArrowDeg + Math.sin(Date.now() / 240) * currentWobbleAmp;
-    arrowEl.style.transform = `rotate(${deg}deg)`;
-  }, 60);
-
   setInterval(() => {
     syncDiceVisibility();
   }, 1000);

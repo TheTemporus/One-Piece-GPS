@@ -69,6 +69,8 @@ import {
   claimSevenDayReward,
   collectTerritoryTribute,
   equipTitleById,
+  escapeHtml,
+  escapeJsAttr,
   generateChests,
   getTerritoryDisplayName,
   investInTerritoryTribute,
@@ -148,10 +150,11 @@ export function renderMissionsSheet() {
   const dailyReady = Boolean(todayObj && !todayObj.claimed);
 
   const cycleCardsHtml = cyc.days.map(d => {
+    const safeDayKey = escapeJsAttr(d.dayKey);
     const statusBadge = d.claimed
       ? `<span class="badge badge-silver">Cobrado</span>`
       : (d.isToday
-          ? `<button class="btn-gold" onclick="claimSevenDayReward('${d.dayKey}')">+${d.reward} 💰</button>`
+          ? `<button class="btn-gold" onclick="claimSevenDayReward('${safeDayKey}')">+${d.reward} 💰</button>`
           : `<span class="badge badge-wood">${d.isPast ? "Pasado" : "Próximo"}</span>`);
     const borderCol = d.isToday ? "rgba(251,191,36,0.75)" : "rgba(255,255,255,0.08)";
     const bgCol = d.isToday ? "rgba(251,191,36,0.12)" : "rgba(255,255,255,0.03)";
@@ -159,7 +162,7 @@ export function renderMissionsSheet() {
       <div class="card-row" style="border-color:${borderCol};background:${bgCol};padding:9px 11px;">
         <div>
           <div class="card-title" style="font-size:12.5px;">${d.isToday ? "👉 " : ""}Día ${d.dayNum}/7 · +${d.reward} Berries</div>
-          <div class="card-sub">${d.dayKey}${d.isToday ? " · ¡Disponible hoy!" : ""}</div>
+          <div class="card-sub">${escapeHtml(d.dayKey)}${d.isToday ? " · ¡Disponible hoy!" : ""}</div>
         </div>
         ${statusBadge}
       </div>
@@ -169,14 +172,15 @@ export function renderMissionsSheet() {
   const rows = state.missions.map(m => {
     const pct = Math.min(100, Math.round((m.progress / m.target) * 100));
     const ready = !m.claimed && m.progress >= m.target;
+    const safeId = escapeJsAttr(m.id);
     const btnHtml = m.claimed
       ? `<span class="badge badge-silver">Completada</span>`
-      : `<button class="btn-gold" ${!ready ? "disabled" : ""} onclick="claimMission('${m.id}')">+${m.rewardBerries} 💰</button>`;
+      : `<button class="btn-gold" ${!ready ? "disabled" : ""} onclick="claimMission('${safeId}')">+${m.rewardBerries} 💰</button>`;
     return `
       <div class="card-row">
         <div style="flex:1;">
-          <div class="card-title">📜 ${m.title} (${m.progress}/${m.target})</div>
-          <div class="card-sub">${m.desc}</div>
+          <div class="card-title">📜 ${escapeHtml(m.title)} (${m.progress}/${m.target})</div>
+          <div class="card-sub">${escapeHtml(m.desc)}</div>
           <div class="progress-bar"><div class="progress-fill" style="width:${pct}%;"></div></div>
         </div>
         ${btnHtml}
@@ -201,14 +205,15 @@ export function renderMissionsSheet() {
     const pct = Math.min(100, Math.round((curr / g.target) * 100));
     const done = claimedSet.has(g.id);
     const ready = !done && getEndgameProgress(g) >= g.target;
+    const safeId = escapeJsAttr(g.id);
     const btnHtml = done
       ? `<span class="badge badge-gold">👑 Logrado</span>`
-      : `<button class="btn-gold" ${!ready ? "disabled" : ""} onclick="claimEndgameGoal('${g.id}')">+${g.rewardBerries} 💰</button>`;
+      : `<button class="btn-gold" ${!ready ? "disabled" : ""} onclick="claimEndgameGoal('${safeId}')">+${g.rewardBerries} 💰</button>`;
     return `
       <div class="card-row">
         <div style="flex:1;">
-          <div class="card-title">🏆 ${g.title} (${curr}/${g.target})</div>
-          <div class="card-sub">${g.desc}</div>
+          <div class="card-title">🏆 ${escapeHtml(g.title)} (${curr}/${g.target})</div>
+          <div class="card-sub">${escapeHtml(g.desc)}</div>
           <div class="progress-bar"><div class="progress-fill" style="width:${pct}%;"></div></div>
         </div>
         ${btnHtml}
@@ -234,9 +239,9 @@ export function renderMissionsSheet() {
     <div class="card-row" style="border-color:rgba(251,191,36,0.45);background:rgba(251,191,36,0.08);">
       <div>
         <div class="card-title">🗺️ Búsqueda del Tesoro Diaria (1 por día)</div>
-        <div class="card-sub">${chainSubText}</div>
+        <div class="card-sub">${escapeHtml(chainSubText)}</div>
       </div>
-      <button class="btn-gold" ${(!chainActive && !chainAvailableToday) ? "disabled" : ""} onclick="startTreasureChain(false)">${chainBtnText}</button>
+      <button class="btn-gold" ${(!chainActive && !chainAvailableToday) ? "disabled" : ""} onclick="startTreasureChain(false)">${escapeHtml(chainBtnText)}</button>
     </div>
     <div class="card-sub" style="margin-top:0;margin-bottom:12px;">
       Victorias: <strong>${state.enemiesWonCount}</strong> · Emboscadas ganadas: <strong>${state.ambushesWonCount || 0}</strong> · Racha: <strong>${state.streakCount}</strong> (Récord: <strong>${state.bestStreak || 0}</strong>) · Cadenas completadas: <strong>${state.chainsCompleted || 0}</strong>
@@ -263,14 +268,15 @@ function renderInventorySheet() {
   const today = getLocalDayKey();
   const invEntries = Object.entries(ITEM_CATALOG).map(([id, meta]) => {
     const qty = state.inventory[id] || 0;
+    const safeId = escapeJsAttr(id);
     const actionBtn = meta.usable
-      ? `<button class="btn-gold" ${qty <= 0 ? "disabled" : ""} onclick="useInventoryItem('${id}')">Usar</button>`
+      ? `<button class="btn-gold" ${qty <= 0 ? "disabled" : ""} onclick="useInventoryItem('${safeId}')">Usar</button>`
       : `<span class="badge badge-silver">Pasivo</span>`;
     return `
       <div class="card-row">
         <div>
-          <div class="card-title">${meta.emoji} ${meta.name} (x${qty})</div>
-          <div class="card-sub">${meta.desc}</div>
+          <div class="card-title">${escapeHtml(meta.emoji)} ${escapeHtml(meta.name)} (x${qty})</div>
+          <div class="card-sub">${escapeHtml(meta.desc)}</div>
         </div>
         ${actionBtn}
       </div>
@@ -289,13 +295,13 @@ function renderInventorySheet() {
         const upgCost = (t.level || 1) * 140;
         const invAmount = t.pendingInvestment || 0;
         const displayLabel = getTerritoryDisplayName(t);
-        const safeId = String(t.id || "").replace(/'/g, "");
-        const escapedName = displayLabel.replace(/"/g, "&quot;");
+        const safeId = escapeJsAttr(t.id || "");
+        const escapedName = escapeHtml(displayLabel);
         return `
           <div class="card-row" style="flex-direction:column;align-items:stretch;gap:8px;">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
               <div>
-                <div class="card-title">🏴‍☠️ ${displayLabel} <span class="badge badge-gold">Nv.${t.level || 1}</span> <span class="badge badge-silver">${rad} m</span></div>
+                <div class="card-title">🏴‍☠️ ${escapedName} <span class="badge badge-gold">Nv.${t.level || 1}</span> <span class="badge badge-silver">${rad} m</span></div>
                 <div class="card-sub">Tributo base: <strong>+${t.income || 25} 💰</strong> · Invertido: <strong>${invAmount} 💰</strong> (${invAmount > 0 ? `+${Math.round(invAmount * 1.4)} 💰 en próximo cobro` : "sin reinversión"}) · ${typeof dist === "number" ? `A ${dist} m (${inZone ? "✅ Dentro" : "⏳ Fuera"})` : "Sin GPS"}</div>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
@@ -304,7 +310,7 @@ function renderInventorySheet() {
               </div>
             </div>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-              <input id="terrNameInput_${safeId}" type="text" value="${escapedName}" placeholder="Nombre personalizado..." style="flex:1;min-width:140px;padding:6px 9px;border-radius:8px;border:1px solid rgba(255,255,255,0.16);background:rgba(15,23,42,0.85);color:#f8fafc;font-size:12px;" />
+              <input data-terr-input="${escapedName ? escapeHtml(String(t.id || "")) : ""}" type="text" value="${escapedName}" placeholder="Nombre personalizado..." style="flex:1;min-width:140px;padding:6px 9px;border-radius:8px;border:1px solid rgba(255,255,255,0.16);background:rgba(15,23,42,0.85);color:#f8fafc;font-size:12px;" />
               <button class="btn-secondary" onclick="renameTerritory('${safeId}')">💾 Guardar</button>
               <button class="btn-secondary" ${state.berries < upgCost ? "disabled" : ""} onclick="upgradeTerritory('${safeId}')">⬆️ Mejorar (${upgCost}💰)</button>
               <button class="btn-secondary" ${state.berries < 25 ? "disabled" : ""} onclick="investInTerritoryTribute('${safeId}')">📈 Reinvertir 25💰</button>
@@ -320,8 +326,8 @@ function renderInventorySheet() {
     return `
       <div class="card-row">
         <div>
-          <div class="card-title">${c.emoji} ${found && found.shiny ? "✨ " : ""}${c.name} <span class="badge badge-silver">${c.role}</span></div>
-          <div class="card-sub">${found ? `${c.perkText} · ${found.shiny ? "Despertado ✨" : "Reclutado"}` : `Bloqueado · ${c.perkText}`}</div>
+          <div class="card-title">${escapeHtml(c.emoji)} ${found && found.shiny ? "✨ " : ""}${escapeHtml(c.name)} <span class="badge badge-silver">${escapeHtml(c.role)}</span></div>
+          <div class="card-sub">${found ? `${escapeHtml(c.perkText)} · ${found.shiny ? "Despertado ✨" : "Reclutado"}` : `Bloqueado · ${escapeHtml(c.perkText)}`}</div>
         </div>
         <span class="badge ${found ? "badge-gold" : "badge-wood"}">${found ? (found.shiny ? "✨ Despertar" : "Obtenido") : "Por descubrir"}</span>
       </div>
@@ -337,8 +343,8 @@ function renderInventorySheet() {
     return `
       <div class="card-row">
         <div>
-          <div class="card-title">${df.emoji} ${df.name} ${awakened ? '<span class="badge badge-gold">✨ DESPERTADA</span>' : (count > 0 ? `<span class="badge badge-silver">x${count}</span>` : "")}</div>
-          <div class="card-sub">${df.perk} · ${df.rarity}</div>
+          <div class="card-title">${escapeHtml(df.emoji)} ${escapeHtml(df.name)} ${awakened ? '<span class="badge badge-gold">✨ DESPERTADA</span>' : (count > 0 ? `<span class="badge badge-silver">x${count}</span>` : "")}</div>
+          <div class="card-sub">${escapeHtml(df.perk)} · ${escapeHtml(df.rarity)}</div>
         </div>
         <span class="badge ${count > 0 ? "badge-gold" : "badge-wood"}">${awakened ? "Despertada" : (count > 0 ? `Obtenida (x${count})` : "Sin hallar")}</span>
       </div>
@@ -353,8 +359,8 @@ function renderInventorySheet() {
     return `
       <div class="card-row">
         <div>
-          <div class="card-title">${rel.emoji} ${rel.name} ${count > 0 ? `<span class="badge badge-gold">x${count}</span>` : ""}</div>
-          <div class="card-sub">${rel.perkText} · ${rel.rarity} (${rel.sourceLabel})</div>
+          <div class="card-title">${escapeHtml(rel.emoji)} ${escapeHtml(rel.name)} ${count > 0 ? `<span class="badge badge-gold">x${count}</span>` : ""}</div>
+          <div class="card-sub">${escapeHtml(rel.perkText)} · ${escapeHtml(rel.rarity)} (${escapeHtml(rel.sourceLabel)})</div>
         </div>
         <span class="badge ${count > 0 ? "badge-gold" : "badge-wood"}">${count > 0 ? `Obtenida (x${count})` : "Por hallar"}</span>
       </div>
@@ -365,14 +371,15 @@ function renderInventorySheet() {
   const titlesHtml = UNIFIED_TITLES_AND_ACHIEVEMENTS.map(t => {
     const unlocked = t.check(state);
     const equipped = state.equippedTitleId === t.id;
+    const safeId = escapeJsAttr(t.id);
     return `
       <div class="card-row">
         <div>
-          <div class="card-title">🏅 "${t.title}" <span class="badge badge-silver">${t.achName}</span></div>
-          <div class="card-sub">${t.desc} · <strong>${t.perkText}</strong></div>
+          <div class="card-title">🏅 "${escapeHtml(t.title)}" <span class="badge badge-silver">${escapeHtml(t.achName)}</span></div>
+          <div class="card-sub">${escapeHtml(t.desc)} · <strong>${escapeHtml(t.perkText)}</strong></div>
         </div>
         ${unlocked
-          ? `<button class="${equipped ? "btn-secondary" : "btn-gold"}" onclick="equipTitleById('${t.id}')">${equipped ? "Equipado" : "Equipar"}</button>`
+          ? `<button class="${equipped ? "btn-secondary" : "btn-gold"}" onclick="equipTitleById('${safeId}')">${equipped ? "Equipado" : "Equipar"}</button>`
           : `<span class="badge badge-wood">Bloqueado</span>`}
       </div>
     `;
@@ -396,10 +403,10 @@ function renderInventorySheet() {
         return `
           <div class="card-row">
             <div>
-              <div class="card-title">${isPinned ? "📌 " : (isLandmark ? "🏛️ " : "")}${item.title} <span class="badge badge-silver">${item.rarity || "Cofre"}</span></div>
-              <div class="card-sub">${whenStr}${isPinned ? " · Fijado 📌" : ""}${isLandmark ? " · Hito 🏛️" : ""}</div>
-              <div class="card-sub" style="color:#93c5fd;">📌 ${placeText}</div>
-              <div class="card-sub" style="color:#cbd5e1;">🌐 ${coordsText}</div>
+              <div class="card-title">${isPinned ? "📌 " : (isLandmark ? "🏛️ " : "")}${escapeHtml(item.title)} <span class="badge badge-silver">${escapeHtml(item.rarity || "Cofre")}</span></div>
+              <div class="card-sub">${escapeHtml(whenStr)}${isPinned ? " · Fijado 📌" : ""}${isLandmark ? " · Hito 🏛️" : ""}</div>
+              <div class="card-sub" style="color:#93c5fd;">📌 ${escapeHtml(placeText)}</div>
+              <div class="card-sub" style="color:#cbd5e1;">🌐 ${escapeHtml(coordsText)}</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
               ${realIdx >= 0 ? `<button class="btn-secondary" onclick="togglePinMemory(${realIdx})">${isPinned ? "Desfijar" : "Fijar"}</button>` : ""}
@@ -481,7 +488,7 @@ function renderShopSheet(activeCategory = "all") {
     { id: "upgrade", label: "Mejoras" }
   ];
   const catButtons = categories.map(c =>
-    `<button class="${activeCategory === c.id ? "btn-gold" : "btn-secondary"}" onclick="renderShopSheet('${c.id}')">${c.label}</button>`
+    `<button class="${activeCategory === c.id ? "btn-gold" : "btn-secondary"}" onclick="renderShopSheet('${escapeJsAttr(c.id)}')">${escapeHtml(c.label)}</button>`
   ).join("");
 
   const filtered = activeCategory === "all"
@@ -491,13 +498,14 @@ function renderShopSheet(activeCategory = "all") {
   const itemsHtml = filtered.map(item => {
     const isMaxLoot = item.type === "loot_upgrade" && state.lootBonusPct >= 45;
     const canAfford = state.berries >= item.price && !isMaxLoot;
+    const safeId = escapeJsAttr(item.id);
     return `
       <div class="card-row">
         <div>
-          <div class="card-title">${item.emoji} ${item.name}</div>
-          <div class="card-sub">${item.desc}</div>
+          <div class="card-title">${escapeHtml(item.emoji)} ${escapeHtml(item.name)}</div>
+          <div class="card-sub">${escapeHtml(item.desc)}</div>
         </div>
-        <button class="btn-gold" ${!canAfford ? "disabled" : ""} onclick="buyShopEntry('${item.id}')">${isMaxLoot ? "Máximo" : `${item.price} 💰`}</button>
+        <button class="btn-gold" ${!canAfford ? "disabled" : ""} onclick="buyShopEntry('${safeId}')">${isMaxLoot ? "Máximo" : `${item.price} 💰`}</button>
       </div>
     `;
   }).join("");
@@ -516,29 +524,29 @@ function renderShopSheet(activeCategory = "all") {
 
 function renderConfigSheet() {
   const poseOptions = Object.entries(LOGPOSE_MODES)
-    .map(([k, v]) => `<option value="${k}" ${state.logPoseMode === k ? "selected" : ""}>${v}</option>`)
+    .map(([k, v]) => `<option value="${escapeHtml(k)}" ${state.logPoseMode === k ? "selected" : ""}>${escapeHtml(v)}</option>`)
     .join("");
   const filterOptions = Object.entries(MAP_NODE_FILTERS)
-    .map(([k, v]) => `<option value="${k}" ${state.nodeFilter === k ? "selected" : ""}>${v}</option>`)
+    .map(([k, v]) => `<option value="${escapeHtml(k)}" ${state.nodeFilter === k ? "selected" : ""}>${escapeHtml(v)}</option>`)
     .join("");
   const weatherOptions = SEA_WEATHER_EVENTS
-    .map(w => `<option value="${w.id}" ${state.weatherId === w.id ? "selected" : ""}>${w.emoji} ${w.name}</option>`)
+    .map(w => `<option value="${escapeHtml(w.id)}" ${state.weatherId === w.id ? "selected" : ""}>${escapeHtml(w.emoji)} ${escapeHtml(w.name)}</option>`)
     .join("");
   const curWeather = getCurrentWeatherObj();
 
   const pointerCardsHtml = GPS_POINTER_STYLES.map(ps => {
     const unlocked = isPointerUnlocked(ps.id);
     const active = state.pointerStyleId === ps.id;
-    const safeId = String(ps.id).replace(/'/g, "");
+    const safeId = escapeJsAttr(ps.id);
     return `
       <div class="card-row" style="border-color:${active ? "rgba(251,191,36,0.85)" : "rgba(255,255,255,0.08)"};background:${active ? "rgba(251,191,36,0.12)" : "rgba(255,255,255,0.03)"};">
         <div>
           <div class="card-title" style="display:flex;align-items:center;gap:8px;">
-            <span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:${ps.color};color:#0b1120;font-size:13px;box-shadow:${ps.glow};border:1.5px solid ${ps.ringColor || "#fff"};">${ps.emoji}</span>
-            <span>${ps.name}</span>
-            <span class="badge badge-silver">${ps.rarity}</span>
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:${escapeHtml(ps.color)};color:#0b1120;font-size:13px;box-shadow:${escapeHtml(ps.glow)};border:1.5px solid ${escapeHtml(ps.ringColor || "#fff")};">${escapeHtml(ps.emoji)}</span>
+            <span>${escapeHtml(ps.name)}</span>
+            <span class="badge badge-silver">${escapeHtml(ps.rarity)}</span>
           </div>
-          <div class="card-sub">${ps.desc}${!unlocked ? ` · Hallazgo en tesoros (${Math.round((ps.dropChance || 0.15) * 100)}% base)` : ""}</div>
+          <div class="card-sub">${escapeHtml(ps.desc)}${!unlocked ? ` · Hallazgo en tesoros (${Math.round((ps.dropChance || 0.15) * 100)}% base)` : ""}</div>
         </div>
         ${unlocked
           ? `<button class="${active ? "btn-secondary" : "btn-gold"}" onclick="setGpsPointerStyle('${safeId}')">${active ? "Activo" : "Usar"}</button>`
@@ -552,7 +560,7 @@ function renderConfigSheet() {
     ? customPoints.map((cp, idx) => `
         <div class="card-row">
           <div>
-            <div class="card-title">🏛️ ${cp.name || "Hito marcado"}</div>
+            <div class="card-title">🏛️ ${escapeHtml(cp.name || "Hito marcado")}</div>
             <div class="card-sub">🌐 ${Number(cp.lat).toFixed(5)}, ${Number(cp.lon).toFixed(5)}</div>
           </div>
           <button class="btn-secondary" onclick="removeCustomLandmark(${idx})">Borrar</button>
@@ -572,8 +580,8 @@ function renderConfigSheet() {
 
     <div class="card-row" style="border-color:rgba(125,211,252,0.35);background:rgba(15,23,42,0.75);">
       <div>
-        <div class="card-title">🌦️ Clima marítimo actual: ${curWeather.emoji} ${curWeather.name}</div>
-        <div class="card-sub">${curWeather.desc} · Cambia automáticamente cada 15 min si tienes clima automático activado.</div>
+        <div class="card-title">🌦️ Clima marítimo actual: ${escapeHtml(curWeather.emoji)} ${escapeHtml(curWeather.name)}</div>
+        <div class="card-sub">${escapeHtml(curWeather.desc)} · Cambia automáticamente cada 15 min si tienes clima automático activado.</div>
       </div>
       <button class="btn-secondary" onclick="cycleSeaWeatherNow()">Cambiar clima</button>
     </div>
@@ -662,7 +670,7 @@ function renderConfigSheet() {
     </div>
 
     <details class="accordion-box">
-      <summary>🎯 Punteros GPS (${(state.unlockedPointerIds || ["compass_gold"]).length}/${GPS_POINTER_STYLES.length} · Activo: ${getActivePointerStyle().name})</summary>
+      <summary>🎯 Punteros GPS (${(state.unlockedPointerIds || ["compass_gold"]).length}/${GPS_POINTER_STYLES.length} · Activo: ${escapeHtml(getActivePointerStyle().name)})</summary>
       <div class="accordion-body">
         ${pointerCardsHtml}
       </div>

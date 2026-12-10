@@ -1,61 +1,63 @@
 import {
+  CREW_DEX_POOL,
+  DEVIL_FRUIT_CATALOG,
+  SEA_WEATHER_EVENTS,
   getActiveOpenRadius,
   getDevilFruitBonuses,
   getEquippedTitleObj,
+  getLocalDayKey,
   getLowerProfileCost,
   getRelicBonuses,
   getSevenDayCycleInfo,
   getTerritoryRadiusForLevel,
   getWantedTier,
-  hasCrewPerk,
   saveProgress,
-  SEA_WEATHER_EVENTS,
-  state,
-  UNIFIED_TITLES_AND_ACHIEVEMENTS,
-  FUNNY_ACHIEVEMENTS
+  state
 } from "./state.js";
 
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+let toastTimer = null;
+let audioCtx = null;
 let currentActiveTab = null;
 
-// Callback hooks wired by map-ui.js and encounters.js to keep imports clean and acyclic
-let onAfterSheetOpen = null;
-let onAfterSheetClose = null;
-let onBeforeCancelMinigame = null;
-let onWeatherVisualSync = null;
-let onSyncDockActiveState = null;
-let onSyncMapFloatingButtons = null;
+let onSyncDockActiveState = () => {};
+let onSyncMapFloatingButtons = () => {};
+let onAfterSheetOpen = () => {};
+let onAfterSheetClose = () => {};
+let onBeforeCancelMinigame = () => {};
+let onWeatherVisualSync = () => {};
 let onTerritoryReachBonus = () => 0;
-let onResolvePlaceLabel = null;
-let onDistanceMeters = null;
-let onRenderChests = null;
-let onRenderMemories = null;
-let onRenderTerritories = null;
-let onRenderSupplyPosts = null;
-let onRenderDailyRoute = null;
+let onResolvePlaceLabel = () => ({ placeName: "Ubicación", coordsText: "" });
+let onDistanceMeters = () => 999999;
+let onRenderChests = () => {};
+let onRenderTerritories = () => {};
+let onRenderMemories = () => {};
+let onRenderSupplyPosts = () => {};
+let onRenderDailyRoute = () => {};
 
 export function registerUiCoreHooks(hooks = {}) {
+  if (typeof hooks.onSyncDockActiveState === "function") onSyncDockActiveState = hooks.onSyncDockActiveState;
+  if (typeof hooks.onSyncMapFloatingButtons === "function") onSyncMapFloatingButtons = hooks.onSyncMapFloatingButtons;
   if (typeof hooks.onAfterSheetOpen === "function") onAfterSheetOpen = hooks.onAfterSheetOpen;
   if (typeof hooks.onAfterSheetClose === "function") onAfterSheetClose = hooks.onAfterSheetClose;
   if (typeof hooks.onBeforeCancelMinigame === "function") onBeforeCancelMinigame = hooks.onBeforeCancelMinigame;
   if (typeof hooks.onWeatherVisualSync === "function") onWeatherVisualSync = hooks.onWeatherVisualSync;
-  if (typeof hooks.onSyncDockActiveState === "function") onSyncDockActiveState = hooks.onSyncDockActiveState;
-  if (typeof hooks.onSyncMapFloatingButtons === "function") onSyncMapFloatingButtons = hooks.onSyncMapFloatingButtons;
   if (typeof hooks.onTerritoryReachBonus === "function") onTerritoryReachBonus = hooks.onTerritoryReachBonus;
   if (typeof hooks.onResolvePlaceLabel === "function") onResolvePlaceLabel = hooks.onResolvePlaceLabel;
   if (typeof hooks.onDistanceMeters === "function") onDistanceMeters = hooks.onDistanceMeters;
   if (typeof hooks.onRenderChests === "function") onRenderChests = hooks.onRenderChests;
-  if (typeof hooks.onRenderMemories === "function") onRenderMemories = hooks.onRenderMemories;
   if (typeof hooks.onRenderTerritories === "function") onRenderTerritories = hooks.onRenderTerritories;
+  if (typeof hooks.onRenderMemories === "function") onRenderMemories = hooks.onRenderMemories;
   if (typeof hooks.onRenderSupplyPosts === "function") onRenderSupplyPosts = hooks.onRenderSupplyPosts;
   if (typeof hooks.onRenderDailyRoute === "function") onRenderDailyRoute = hooks.onRenderDailyRoute;
-}
-
-export function refreshAllMapLayers() {
-  if (onRenderChests) onRenderChests();
-  if (onRenderTerritories) onRenderTerritories();
-  if (onRenderMemories) onRenderMemories();
-  if (onRenderSupplyPosts) onRenderSupplyPosts();
-  if (onRenderDailyRoute) onRenderDailyRoute();
 }
 
 export function getCurrentActiveTab() {
@@ -66,42 +68,79 @@ export function setCurrentActiveTab(tab) {
   currentActiveTab = tab || null;
 }
 
-export function isSheetOpen() {
-  const backdrop = document.getElementById("modalBackdrop");
-  return Boolean(backdrop && backdrop.classList.contains("open"));
+export function showToast(msg) {
+  const el = document.getElementById("toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
 }
 
-export function syncDockActiveState() {
-  if (onSyncDockActiveState) {
-    onSyncDockActiveState();
-    return;
+export function getAudioContext() {
+  if (!state.soundFeedback) return null;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!audioCtx) audioCtx = new Ctx();
+  if (audioCtx.state === "suspended") {
+    audioCtx.resume().catch(() => {});
   }
-  document.querySelectorAll(".dock-btn").forEach(btn => {
-    btn.classList.toggle("active", Boolean(currentActiveTab) && btn.dataset.tab === currentActiveTab);
-  });
+  return audioCtx;
+}
+
+export function playTone(freq = 520, duration = 0.11, type = "triangle", gainPeak = 0.08, delay = 0) {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const startAt = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, startAt);
+    gain.gain.setValueAtTime(0.0001, startAt);
+    gain.gain.exponentialRampToValueAtTime(gainPeak, startAt + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(startAt);
+    osc.stop(startAt + duration + 0.02);
+  } catch (_) {}
+}
+
+export function vibratePattern(pattern) {
+  if (!state.soundFeedback) return;
+  try {
+    if ("vibrate" in navigator) navigator.vibrate(pattern);
+  } catch (_) {}
+}
+
+export function playFeedback(kind = "ping") {
+  if (!state.soundFeedback) return;
+  if (kind === "ping") {
+    playTone(660, 0.09, "sine", 0.07, 0);
+    playTone(880, 0.12, "sine", 0.07, 0.08);
+    vibratePattern(35);
+  } else if (kind === "open") {
+    playTone(523.25, 0.10, "triangle", 0.09, 0);
+    playTone(659.25, 0.10, "triangle", 0.09, 0.09);
+    playTone(783.99, 0.16, "triangle", 0.10, 0.18);
+    vibratePattern([40, 30, 60]);
+  } else if (kind === "trap") {
+    playTone(220, 0.16, "sawtooth", 0.08, 0);
+    playTone(155, 0.22, "sawtooth", 0.08, 0.12);
+    vibratePattern([90, 50, 110]);
+  } else if (kind === "weather") {
+    playTone(440, 0.12, "sine", 0.06, 0);
+    playTone(587.33, 0.16, "sine", 0.06, 0.11);
+    vibratePattern(45);
+  }
 }
 
 export function formatRemainingMs(ms) {
-  const sec = Math.max(0, Math.ceil(ms / 1000));
-  const min = Math.floor(sec / 60);
-  const remSec = sec % 60;
-  return `${min}:${String(remSec).padStart(2, "0")}`;
-}
-
-export function triggerSecretEgg(eggId, label, bonusBerries = 0) {
-  if (!Array.isArray(state.secretEggsFound)) state.secretEggsFound = [];
-  const isFirstTime = !state.secretEggsFound.includes(eggId);
-  if (isFirstTime) {
-    state.secretEggsFound.push(eggId);
-    if (bonusBerries > 0) state.berries += bonusBerries;
-    playFeedback("open");
-    saveProgress();
-    if (onAfterSheetClose) onAfterSheetClose();
-    showToast(`🥚 ¡Easter Egg (${state.secretEggsFound.length}): ${label}${bonusBerries ? ` +${bonusBerries} 💰` : ""}!`);
-    return true;
-  }
-  showToast(`🥚 ${label}`);
-  return false;
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return `${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
 }
 
 export function getCurrentWeatherObj() {
@@ -110,349 +149,218 @@ export function getCurrentWeatherObj() {
 
 export function syncWeatherVisualEffects() {
   const weather = getCurrentWeatherObj();
-  for (const w of SEA_WEATHER_EVENTS) {
-    document.body.classList.toggle(`weather-${w.id}`, w.id === weather.id);
-  }
-  if (onWeatherVisualSync) onWeatherVisualSync(weather);
+  document.body.dataset.weather = weather.id;
+  onWeatherVisualSync(weather);
 }
 
-export function getBuffDetailText(kind) {
-  const weather = getCurrentWeatherObj();
-  const wanted = getWantedTier();
-  const titleObj = getEquippedTitleObj();
-  const fruitBonuses = getDevilFruitBonuses();
-  const relicBonuses = getRelicBonuses();
-  const crewCount = (state.collectedCrew || []).length;
-  const terrCount = (state.territories || []).length;
-  const activeRadius = getActiveOpenRadius();
-
-  if (kind === "weather") {
-    return `${weather.emoji} ${weather.name} (cambia cada 15 min): ${weather.desc} · Botín x${(weather.berryMult || 1).toFixed(2)} · Frutas x${(weather.fruitDropMult || 1).toFixed(2)}`;
-  }
-  if (kind === "cycle") {
-    const cyc = getSevenDayCycleInfo();
-    return `📅 Ciclo de 7 días (Día ${cyc.dayIndexInCycle + 1}/7, inicio ${cyc.cycleStartKey}) · Racha diaria: ${state.dailyStreak}d · Racha victorias: ${state.streakCount}`;
-  }
-  if (kind === "title") {
-    return `🏅 Título "${titleObj.title}": ${titleObj.perkText} · ${titleObj.desc}`;
-  }
-  if (kind === "shield") {
-    const qty = state.inventory.shield || 0;
-    return `🛡️ Escudo de Tripulación (x${qty}): Anula 1 derrota en minijuegos, trampas o emboscadas y evita perder racha.`;
-  }
-  if (kind === "magnet") {
-    const qty = state.inventory.magnet || 0;
-    const chg = state.magnetCharges || 0;
-    return `🧲 Imán de Tesoros (en bolsa: x${qty} · cargas activas: ${chg}): Suma +35 m al alcance de apertura durante 3 encuentros.`;
-  }
-  if (kind === "rum") {
-    return `🍶 Sake de Binks (${state.doubleLootCharges} victoria(s) restantes): Duplica (x2) las Berries obtenidas al ganar.`;
-  }
-  if (kind === "frenzy") {
-    return `🍖 Cebo de Marea Salvaje (${state.frenzyCharges} victoria(s) restantes): +20% Berries extra en tus próximas victorias.`;
-  }
-  if (kind === "local_radar") {
-    const active = state.localRadarActiveUntil && Date.now() < state.localRadarActiveUntil;
-    return `📡 Radar Local de Caleta (${active ? "ACTIVO" : "en bolsa: x" + (state.inventory.local_radar || 0)}): Mantén pulsado un punto del mapa para escanear 95 m y recoger tesoros dentro de ese radio.`;
-  }
-  if (kind === "loot_up") {
-    return `⚓ Mejora de Capitán: +${state.lootBonusPct}% de Berries base permanentes.`;
-  }
-  if (kind === "territories") {
-    return `🏴‍☠️ Territorios (${terrCount}): Se conquistan solo ganando a enemigos, dan tributo 1 vez al día estando en la zona y amplían tu alcance si estás dentro.`;
-  }
-  return `📏 Alcance actual: ${activeRadius} m · Wanted: ${wanted.title} (x${(wanted.lootMult || 1).toFixed(2)}) · Tripulación: ${crewCount} · Frutas: ${fruitBonuses.ownedCount} · Reliquias: ${relicBonuses.ownedCount}`;
-}
-
-export function getActiveBuffSummaryList() {
-  const weather = getCurrentWeatherObj();
-  const wanted = getWantedTier();
-  const titleObj = getEquippedTitleObj();
-  const fruitBonuses = getDevilFruitBonuses();
-  const relicBonuses = getRelicBonuses();
-  const crewCount = (state.collectedCrew || []).length;
-  const terrCount = (state.territories || []).length;
-  const activeRadius = getActiveOpenRadius();
-
-  const lines = [
-    `🌦️ <strong>Clima (${weather.emoji} ${weather.name} · rota cada 15 min):</strong> ${weather.desc} · Botín x${(weather.berryMult || 1).toFixed(2)} · Frutas x${(weather.fruitDropMult || 1).toFixed(2)} · Riesgo x${(weather.penaltyMult || 1).toFixed(2)}`,
-    `📏 <strong>Alcance actual:</strong> ${activeRadius} m (base 35 m${weather.bonusRadius ? ` ${weather.bonusRadius > 0 ? "+" : ""}${weather.bonusRadius} m clima` : ""}${state.magnetCharges > 0 ? " +35 m imán" : ""}${hasCrewPerk("nami_log") ? " +4 m Nami" : ""}${relicBonuses.radiusBonus ? ` +${relicBonuses.radiusBonus} m reliquias` : ""}${onTerritoryReachBonus() ? " +22 m en territorio" : ""})`,
-    `🏅 <strong>Título (${titleObj.title}):</strong> ${titleObj.perkText} · ${titleObj.desc}`,
-    `👑 <strong>Wanted (${wanted.emoji} ${wanted.title} · Nv.${wanted.level}):</strong> Recompensa ${(wanted.bounty || 0).toLocaleString("es-ES")} · Botín x${(wanted.lootMult || 1).toFixed(2)} · Riesgo x${(wanted.penaltyMult || 1).toFixed(2)}`
-  ];
-
-  if (state.doubleLootCharges > 0) {
-    lines.push(`🍶 <strong>Sake de Binks:</strong> x2 Berries en ${state.doubleLootCharges} victoria(s) restante(s).`);
-  }
-  if (state.frenzyCharges > 0) {
-    lines.push(`🍖 <strong>Cebo de Marea Salvaje:</strong> +20% Berries en ${state.frenzyCharges} victoria(s) restante(s).`);
-  }
-  if (state.magnetCharges > 0) {
-    lines.push(`🧲 <strong>Imán de Tesoros:</strong> +35 m de alcance en ${state.magnetCharges} encuentro(s) restante(s).`);
-  }
-  if (state.localRadarActiveUntil && Date.now() < state.localRadarActiveUntil) {
-    lines.push(`📡 <strong>Radar Local de Caleta:</strong> Activo. Mantén pulsado un punto del mapa para escanear 95 m.`);
-  }
-  if (state.lootBonusPct > 0) {
-    lines.push(`⚓ <strong>Mejora de Capitán:</strong> +${state.lootBonusPct}% Berries base.`);
-  }
-  if (crewCount > 0) {
-    lines.push(`🏴‍☠️ <strong>Tripulación (${crewCount}):</strong> +${Math.min(20, crewCount * 2)}% botín por emblemas + bonos de rol activos.`);
-  }
-  if (fruitBonuses.ownedCount > 0) {
-    lines.push(`🍎 <strong>Frutas (${fruitBonuses.ownedCount}):</strong> +${fruitBonuses.lootBonusPct}% botín · -${fruitBonuses.penaltyReductionPct}% riesgo · Frutas x${fruitBonuses.fruitDropBoost.toFixed(2)}.`);
-  }
-  if (relicBonuses.ownedCount > 0) {
-    lines.push(`🏺 <strong>Reliquias (${relicBonuses.ownedCount}):</strong> +${relicBonuses.lootBonusPct}% botín · -${relicBonuses.penaltyReductionPct}% riesgo.`);
-  }
-  if (terrCount > 0) {
-    const protectedCount = (state.openedRecord || []).filter(m => m.pinned || m.highlight).length;
-    lines.push(`🏝️ <strong>Zonas y recuerdos:</strong> ${terrCount} territorio(s) conquistado(s) · +${Math.min(15, Math.floor(protectedCount / 2))}% botín por recuerdos fijados/destacados.`);
-  }
-  return lines;
-}
-
-export function showWantedAndProfileSheet() {
-  const titleObj = getEquippedTitleObj();
-  const wanted = getWantedTier();
-  const lowerCost = getLowerProfileCost();
-  const canLower = state.wantedScore > 0;
-  const buffLines = getActiveBuffSummaryList();
-
-  openSheet(`
-    <div class="sheet-head">
-      <h3 style="margin:0;">🏴‍☠️ Wanted y Perfil</h3>
-      <button class="close-btn" onclick="closeSheet()">✕</button>
-    </div>
-    <div class="card-row" style="border-color:rgba(251,191,36,0.45);background:rgba(251,191,36,0.08);">
-      <div>
-        <div class="card-title">${wanted.emoji} ${wanted.title} (Nivel ${wanted.level} · ${state.wantedScore} pts)</div>
-        <div class="card-sub">Recompensa: <strong>${(wanted.bounty || 0).toLocaleString("es-ES")}</strong> · Botín <strong>x${(wanted.lootMult || 1).toFixed(2)}</strong> · Riesgo <strong>x${(wanted.penaltyMult || 1).toFixed(2)}</strong></div>
-        <div class="card-sub">Título equipado: <strong>"${titleObj.title}"</strong> · ${titleObj.perkText}</div>
-      </div>
-      <span class="badge badge-gold">Nv.${wanted.level}</span>
-    </div>
-    <div class="card-row" style="border-color:rgba(125,211,252,0.35);background:rgba(15,23,42,0.75);">
-      <div>
-        <div class="card-title">🕶️ Bajar perfil de Wanted</div>
-        <div class="card-sub">${canLower ? `Reduce -2 pts de Wanted y suaviza el riesgo de enemigos/emboscadas. Coste escalado: <strong>${lowerCost} 💰</strong>.` : "Ya tienes 0 puntos de Wanted (perfil mínimo)."}</div>
-      </div>
-      <button class="btn-gold" ${(!canLower || state.berries < lowerCost) ? "disabled" : ""} onclick="lowerWantedProfile()">Bajar (${lowerCost}💰)</button>
-    </div>
-    <div class="section-label">Bufos y efectos activos</div>
-    ${buffLines.map(line => `<div class="card-row"><div class="card-sub" style="color:var(--text);margin:0;">${line}</div></div>`).join("")}
-    <div class="control-row">
-      <button class="btn-secondary" onclick="closeSheet(); document.querySelector('.dock-btn[data-tab=bag]')?.click();">Ver equipo y títulos</button>
-      <button class="btn-gold" onclick="closeSheet()">Cerrar</button>
-    </div>
-  `);
-}
-
-export function showMapPointBuffsSheet(lat, lon) {
-  const weather = getCurrentWeatherObj();
-  const placeInfo = onResolvePlaceLabel
-    ? onResolvePlaceLabel(lat, lon, state.customLandmarks, state.territories)
-    : { placeName: `${lat.toFixed(5)}, ${lon.toFixed(5)}`, coordsText: `${lat.toFixed(5)}, ${lon.toFixed(5)}` };
-  const distToPlayer = onDistanceMeters
-    ? Math.round(onDistanceMeters(state.lat, state.lon, lat, lon))
-    : 0;
-  const activeRadius = getActiveOpenRadius();
-  const inReach = distToPlayer <= activeRadius;
-  const nearTerr = (state.territories || []).find(
-    t => typeof t.lat === "number" && typeof t.lon === "number" && onDistanceMeters &&
-         onDistanceMeters(lat, lon, t.lat, t.lon) <= (t.radius || getTerritoryRadiusForLevel(t.level || 1))
-  );
-  const buffLines = getActiveBuffSummaryList();
-
-  openSheet(`
-    <div class="sheet-head">
-      <h3 style="margin:0;">🗺️ Bufos en el mapa</h3>
-      <button class="close-btn" onclick="closeSheet()">✕</button>
-    </div>
-    <div class="card-row">
-      <div>
-        <div class="card-title">📌 ${placeInfo.placeName}</div>
-        <div class="card-sub">🌐 ${placeInfo.coordsText} · A <strong>${distToPlayer} m</strong> de ti · Alcance: <strong>${activeRadius} m</strong> (${inReach ? "✅ Dentro del radio" : "⏳ Fuera del radio"})</div>
-        ${nearTerr ? `<div class="card-sub" style="color:#6ee7b7;">🏴‍☠️ Dentro de <strong>${nearTerr.customName?.trim() || nearTerr.name}</strong> (Nv.${nearTerr.level || 1}, +${nearTerr.income || 25} Berries de tributo)</div>` : ""}
-      </div>
-      <span class="badge badge-gold">${weather.emoji} ${weather.name}</span>
-    </div>
-    <div class="section-label">Efectos activos que aplican aquí</div>
-    ${buffLines.map(line => `<div class="card-row"><div class="card-sub" style="color:var(--text);margin:0;">${line}</div></div>`).join("")}
-    <div class="control-row">
-      <button class="btn-gold" onclick="closeSheet()">Cerrar</button>
-    </div>
-  `);
-}
-
-// ==========================================
-// 2. GESTIÓN DEL PINCHO / AVISO GPS Y MARCADORES
-// ==========================================
-export function updateGpsWarningBanner() {
-  const banner = document.getElementById("gpsWarningBanner");
-  const textEl = document.getElementById("gpsWarningText");
-  if (!banner || !textEl) return;
-  const msg = String(state.gpsWarningText || "").trim();
-  if (msg) {
-    textEl.textContent = msg;
-    banner.classList.add("show");
-    banner.classList.remove("is-hidden");
-    banner.style.display = "";
-    banner.style.visibility = "visible";
-    banner.style.opacity = "1";
-    document.body.classList.add("has-gps-warning");
-  } else {
-    textEl.textContent = "";
-    banner.classList.remove("show");
-    document.body.classList.remove("has-gps-warning");
-  }
-}
-
-export function setGpsWarning(msg = "") {
-  const nextMsg = String(msg || "").trim();
-  if (state.gpsWarningText === nextMsg) {
-    updateGpsWarningBanner();
-    return;
-  }
-  state.gpsWarningText = nextMsg;
-  updateGpsWarningBanner();
+export function triggerSecretEgg(eggId, label, bonusBerries = 30) {
+  if (!Array.isArray(state.secretEggsFound)) state.secretEggsFound = [];
+  if (state.secretEggsFound.includes(eggId)) return false;
+  state.secretEggsFound.push(eggId);
+  if (bonusBerries > 0) state.berries += bonusBerries;
+  playFeedback("open");
+  saveProgress();
+  showToast(`🥚 ¡Huevo de Pascua! ${label}${bonusBerries > 0 ? ` (+${bonusBerries} 💰)` : ""}`);
+  return true;
 }
 
 export function unlockFunnyAchievement(achId) {
   if (!Array.isArray(state.unlockedFunnyIds)) state.unlockedFunnyIds = [];
   if (state.unlockedFunnyIds.includes(achId)) return;
-  const def = FUNNY_ACHIEVEMENTS.find(a => a.id === achId);
-  if (!def) return;
   state.unlockedFunnyIds.push(achId);
-  const matchingTitle = UNIFIED_TITLES_AND_ACHIEVEMENTS.find(t => t.id.endsWith(achId.replace("fa_", "")));
-  if (matchingTitle && (!state.equippedTitleId || state.equippedTitleId === "ut_grumete")) {
-    state.equippedTitleId = matchingTitle.id;
-  }
-  playFeedback("open");
-  showToast(`🤪 ¡Logro y título desbloqueados: ${def.title}!`);
+  saveProgress();
 }
 
-export function checkEasterEggs(contextEvent = "tick") {
+export function checkEasterEggs(context = "tick") {
   const now = new Date();
-  const hour = now.getHours();
-  if (state.berries === 56 && state.lastEasterKey !== "berries_56") {
-    state.lastEasterKey = "berries_56";
-    showToast("👒 ¡56 Berries exactos! Gomu Gomu no... ¡suerte de capitán!");
-  } else if (state.streakCount === 5 && state.lastEasterKey !== "streak_5") {
-    state.lastEasterKey = "streak_5";
-    showToast("🔥 ¡5 victorias seguidas! Hasta la Marina anda mirando el reloj.");
-  } else if (contextEvent === "open" && (hour >= 1 && hour <= 5) && state.lastEasterKey !== "night_owl") {
-    state.lastEasterKey = "night_owl";
-    showToast("🦉 Turno de madrugada: los vigías del mar se han quedado dormidos.");
+  const hh = now.getHours();
+  const mm = now.getMinutes();
+  const dayKey = getLocalDayKey(now.getTime());
+
+  if (hh === 0 && mm === 0) {
+    triggerSecretEgg("midnight_luffy", "Medianoche en el Grand Line: ¡hora de zarpar sin sueño!", 35);
+  }
+  if (state.berries === 777) {
+    triggerSecretEgg("lucky_777", "¡777 Berries exactos! Golpe de suerte de la tripulación", 50);
+  }
+  if (context === "open" && state.lastEasterKey !== dayKey) {
+    state.lastEasterKey = dayKey;
   }
 }
 
-export function playFeedback(type = "ping") {
-  if (!state.soundFeedback) return;
-  try {
-    if ("vibrate" in navigator) {
-      if (type === "open") navigator.vibrate([40, 30, 70]);
-      else if (type === "trap") navigator.vibrate([120, 50, 120]);
-      else navigator.vibrate(35);
-    }
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = playFeedback._ctx || (playFeedback._ctx = new AudioCtx());
-    if (ctx.state === "suspended") ctx.resume();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    const now = ctx.currentTime;
-    if (type === "open") {
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(520, now);
-      osc.frequency.exponentialRampToValueAtTime(880, now + 0.16);
-      gain.gain.setValueAtTime(0.08, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-      osc.start(now);
-      osc.stop(now + 0.19);
-    } else if (type === "trap") {
-      osc.type = "sawtooth";
-      osc.frequency.setValueAtTime(220, now);
-      osc.frequency.exponentialRampToValueAtTime(110, now + 0.22);
-      gain.gain.setValueAtTime(0.07, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-      osc.start(now);
-      osc.stop(now + 0.25);
-    } else if (type === "weather") {
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(440, now);
-      osc.frequency.exponentialRampToValueAtTime(620, now + 0.2);
-      gain.gain.setValueAtTime(0.06, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc.start(now);
-      osc.stop(now + 0.23);
-    } else {
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(660, now);
-      gain.gain.setValueAtTime(0.05, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-      osc.start(now);
-      osc.stop(now + 0.12);
-    }
-  } catch (_) {}
+export function setGpsWarning(msg = "") {
+  state.gpsWarningText = msg;
+  updateGpsWarningBanner();
 }
 
-export function showToast(msg) {
-  const el = document.getElementById("toast");
+export function updateGpsWarningBanner() {
+  const el = document.getElementById("gpsWarningBanner");
   if (!el) return;
-  el.textContent = msg;
-  el.classList.add("show");
-  clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => el.classList.remove("show"), 3200);
-}
-
-const modalBackdrop = document.getElementById("modalBackdrop");
-const sheetContent = document.getElementById("sheetContent");
-
-export function openSheet(html) {
-  const backdropEl = document.getElementById("modalBackdrop") || modalBackdrop;
-  const contentEl = document.getElementById("sheetContent") || sheetContent;
-  if (!contentEl || !backdropEl) return;
-  contentEl.innerHTML = html;
-  backdropEl.classList.add("open");
-  if (onAfterSheetOpen) {
-    onAfterSheetOpen();
+  if (!state.gpsWarningText) {
+    el.classList.remove("show");
+    el.textContent = "";
     return;
   }
-  syncDockActiveState();
-  updateGpsWarningBanner();
-  if (onSyncMapFloatingButtons) onSyncMapFloatingButtons();
+  el.textContent = `⚠️ ${state.gpsWarningText}`;
+  el.classList.add("show");
+}
+
+export function openSheet(html) {
+  onBeforeCancelMinigame();
+  const backdrop = document.getElementById("modalBackdrop");
+  const card = document.getElementById("sheetCard");
+  if (!backdrop || !card) return;
+  card.innerHTML = html;
+  backdrop.classList.add("open");
+  onAfterSheetOpen();
 }
 
 export function closeSheet() {
-  if (onBeforeCancelMinigame) {
-    try {
-      onBeforeCancelMinigame();
-    } catch (_) {}
-  }
-  const backdropEl = document.getElementById("modalBackdrop") || modalBackdrop;
-  if (backdropEl) backdropEl.classList.remove("open");
-  if (!currentActiveTab || currentActiveTab === "chests") {
-    currentActiveTab = null;
-  }
-  if (onAfterSheetClose) {
-    onAfterSheetClose();
-    return;
-  }
-  syncDockActiveState();
-  updateGpsWarningBanner();
-  if (onSyncMapFloatingButtons) onSyncMapFloatingButtons();
+  const backdrop = document.getElementById("modalBackdrop");
+  if (backdrop) backdrop.classList.remove("open");
+  onAfterSheetClose();
 }
 
-modalBackdrop?.addEventListener("click", e => {
-  if (e.target === modalBackdrop) {
-    if (typeof window.cancelMinigame === "function") {
-      window.cancelMinigame();
-    } else {
-      closeSheet();
-    }
+export function getBuffDetailText(detailKey) {
+  const wanted = getWantedTier();
+  const curWeather = getCurrentWeatherObj();
+  const cyc = getSevenDayCycleInfo();
+  const fruitBonuses = getDevilFruitBonuses();
+  const relicBonuses = getRelicBonuses();
+  const titleObj = getEquippedTitleObj();
+  const terrBonus = onTerritoryReachBonus();
+  const totalOpenRadius = getActiveOpenRadius(terrBonus);
+
+  if (detailKey === "weather") {
+    return `${curWeather.emoji} ${curWeather.name}: ${curWeather.desc} (x${curWeather.berryMult} Berries · alcance ${totalOpenRadius} m)`;
   }
-});
+  if (detailKey === "cycle") {
+    return `📅 Día ${cyc.dayIndexInCycle + 1}/7 del ciclo · Racha diaria: ${state.dailyStreak}d · Racha de victorias: ${state.streakCount}`;
+  }
+  if (detailKey === "title") {
+    return `🏅 Título equipado: "${titleObj.title}" (+${titleObj.lootPct || 0}% botín) · ${wanted.emoji} ${wanted.title} (x${wanted.lootMult} botín)`;
+  }
+  if (detailKey === "magnet") {
+    return `🧲 Imán: ${state.inventory.magnet || 0} en mochila + ${state.magnetCharges || 0} cargas activas (+35 m alcance)`;
+  }
+  if (detailKey === "shield") {
+    return `🛡️ Escudo de Tripulación (x${state.inventory.shield || 0}): anula derrota y conserva racha si fallas un encuentro`;
+  }
+  if (detailKey === "territories") {
+    return `🏴‍☠️ Territorios (${(state.territories || []).length}): cobran tributo diario al estar dentro de su radio${terrBonus > 0 ? " (+22 m alcance activo aquí)" : ""}`;
+  }
+  if (detailKey === "rum") {
+    return `🍶 Sake de Binks: x2 Berries en los próximos ${state.doubleLootCharges || 0} encuentros ganados`;
+  }
+  if (detailKey === "frenzy") {
+    return `🍖 Cebo de Marea Salvaje: +20% Berries en los próximos ${state.frenzyCharges || 0} encuentros ganados`;
+  }
+  if (detailKey === "local_radar") {
+    const rem = Math.max(0, Math.ceil(((state.localRadarActiveUntil || 0) - Date.now()) / 1000));
+    return `📡 Radar Local de Caleta activo (${rem}s): mantén pulsado un punto del mapa (95 m) para recoger tesoros`;
+  }
+  if (detailKey === "loot_up") {
+    return `⚓ Mejora permanente de botín: +${state.lootBonusPct}% · Frutas: +${fruitBonuses.lootBonusPct}% · Reliquias: +${relicBonuses.lootBonusPct}%`;
+  }
+  return `🧭 Alcance actual: ${totalOpenRadius} m · ${wanted.title}`;
+}
+
+export function showWantedAndProfileSheet() {
+  const wanted = getWantedTier();
+  const nextTier = WANTED_TIERS.find(t => t.minScore > state.wantedScore);
+  const titleObj = getEquippedTitleObj();
+  const fruitBonuses = getDevilFruitBonuses();
+  const relicBonuses = getRelicBonuses();
+  const lowerCost = getLowerProfileCost();
+  const safeLowerCost = Number(lowerCost) || 0;
+
+  const ownedFruits = Array.isArray(state.devilFruits) ? state.devilFruits : [];
+  const fruitsSummaryHtml = ownedFruits.length
+    ? ownedFruits.slice(0, 8).map(f => {
+        const def = DEVIL_FRUIT_CATALOG.find(d => d.id === f.id);
+        if (!def) return "";
+        return `<span class="badge badge-gold" style="margin:2px;">${escapeHtml(def.emoji)} ${escapeHtml(def.name)}${f.awakened ? " ✨" : (f.count > 1 ? ` x${f.count}` : "")}</span>`;
+      }).join(" ")
+    : `<span class="card-sub">Aún no has comido ninguna Fruta del Diablo. ¡Salen en cofres y combates!</span>`;
+
+  openSheet(`
+    <div class="sheet-head">
+      <h3 style="margin:0;">${escapeHtml(wanted.emoji)} Cartel de Se Busca y Perfil</h3>
+      <button class="close-btn" onclick="closeSheet()">✕</button>
+    </div>
+    <div class="card-row" style="border-color:rgba(251,191,36,0.55);background:rgba(251,191,36,0.1);">
+      <div>
+        <div class="card-title" style="font-size:15px;">"${escapeHtml(titleObj.title)}" · ${escapeHtml(wanted.title)}</div>
+        <div class="card-sub">
+          Recompensa estimada: <strong>${Number(wanted.bounty || 0).toLocaleString("es-ES")} Berries</strong> · Puntos Wanted: <strong>${state.wantedScore}</strong><br/>
+          Botín por Wanted: <strong>x${wanted.lootMult}</strong> · Riesgo al caer: <strong>x${wanted.penaltyMult}</strong> · Título: <strong>+${titleObj.lootPct || 0}%</strong><br/>
+          Frutas (${ownedFruits.length}/${DEVIL_FRUIT_CATALOG.length}): <strong>+${fruitBonuses.lootBonusPct}% botín</strong> · Reliquias (${relicBonuses.ownedCount}): <strong>+${relicBonuses.lootBonusPct}% botín</strong><br/>
+          ${nextTier ? `Siguiente nivel (${escapeHtml(nextTier.title)}): <strong>${nextTier.minScore} pts</strong>` : "¡Nivel máximo de Emperador alcanzado!"}
+        </div>
+        <div style="margin-top:6px;">${fruitsSummaryHtml}</div>
+      </div>
+    </div>
+    <div class="control-row">
+      <button class="btn-secondary" ${state.wantedScore <= 0 || state.berries < safeLowerCost ? "disabled" : ""} onclick="lowerWantedProfile()">🕶️ Bajar perfil (-2 pts · ${safeLowerCost} 💰)</button>
+      <button class="btn-gold" onclick="closeSheet()">Seguir explorando</button>
+    </div>
+  `);
+}
+
+export function showMapPointBuffsSheet(lat, lon) {
+  const curWeather = getCurrentWeatherObj();
+  const wanted = getWantedTier();
+  const fruitBonuses = getDevilFruitBonuses();
+  const relicBonuses = getRelicBonuses();
+  const titleObj = getEquippedTitleObj();
+  const terrBonus = onTerritoryReachBonus();
+  const activeRadius = getActiveOpenRadius(terrBonus);
+  const placeInfo = onResolvePlaceLabel(lat, lon, state.customLandmarks, state.territories);
+  const distFromPlayer = Math.round(onDistanceMeters(state.lat, state.lon, lat, lon));
+
+  const insideTerr = (state.territories || []).find(t => {
+    if (typeof t.lat !== "number" || typeof t.lon !== "number") return false;
+    const rad = t.radius || getTerritoryRadiusForLevel(t.level || 1);
+    return onDistanceMeters(lat, lon, t.lat, t.lon) <= rad;
+  });
+
+  const activeBuffs = [];
+  if (state.magnetCharges > 0) activeBuffs.push(`🧲 Imán (${state.magnetCharges} cargas · +35 m)`);
+  if (state.doubleLootCharges > 0) activeBuffs.push(`🍶 Sake de Binks (${state.doubleLootCharges} cargas · x2 Berries)`);
+  if (state.frenzyCharges > 0) activeBuffs.push(`🍖 Cebo de Marea Salvaje (${state.frenzyCharges} cargas · +20% Berries)`);
+  if (state.localRadarActiveUntil && Date.now() < state.localRadarActiveUntil) activeBuffs.push("📡 Radar Local activo (mantén pulsado en el mapa, 95 m)");
+  if ((state.inventory.shield || 0) > 0) activeBuffs.push(`🛡️ Escudo de Tripulación (x${state.inventory.shield})`);
+  if (state.lootBonusPct > 0) activeBuffs.push(`⚓ Mejora de Botín (+${state.lootBonusPct}%)`);
+  if (insideTerr) activeBuffs.push(`🏴‍☠️ Dentro de territorio: ${insideTerr.customName?.trim() || insideTerr.name} (Nv.${insideTerr.level || 1})`);
+
+  openSheet(`
+    <div class="sheet-head">
+      <h3 style="margin:0;">🧭 Estado de la Zona y Bufos</h3>
+      <button class="close-btn" onclick="closeSheet()">✕</button>
+    </div>
+    <div class="card-row">
+      <div>
+        <div class="card-title">📍 ${escapeHtml(placeInfo.placeName)}</div>
+        <div class="card-sub">🌐 ${escapeHtml(placeInfo.coordsText)} · A <strong>${distFromPlayer} m</strong> de tu posición · Radio de apertura: <strong>${activeRadius} m</strong></div>
+      </div>
+    </div>
+    <div class="card-row">
+      <div>
+        <div class="card-title">${escapeHtml(curWeather.emoji)} Clima: ${escapeHtml(curWeather.name)}</div>
+        <div class="card-sub">${escapeHtml(curWeather.desc)} · Multiplicador de Berries: <strong>x${curWeather.berryMult}</strong></div>
+      </div>
+    </div>
+    <div class="card-row">
+      <div>
+        <div class="card-title">⚡ Bonificaciones activas de capitán</div>
+        <div class="card-sub">
+          Título: <strong>${escapeHtml(titleObj.title)}</strong> (+${titleObj.lootPct || 0}%) · Wanted: <strong>x${wanted.lootMult}</strong> · Frutas (${fruitBonuses.ownedCount}/${DEVIL_FRUIT_CATALOG.length}): <strong>+${fruitBonuses.lootBonusPct}%</strong> · Reliquias (${relicBonuses.ownedCount}): <strong>+${relicBonuses.lootBonusPct}%</strong><br/>
+          ${activeBuffs.length ? activeBuffs.map(b => `• ${escapeHtml(b)}`).join("<br/>") : "• Sin bufos temporales extra ahora mismo (puedes comprar en Tienda)."}
+        </div>
+      </div>
+    </div>
+    <div class="control-row">
+      <button class="btn-gold" onclick="closeSheet()">Entendido</button>
+    </div>
+  `);
+}

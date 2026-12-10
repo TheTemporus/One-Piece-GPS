@@ -675,167 +675,126 @@ export function getSevenDayCycleInfo(nowTs = Date.now()) {
 
 export function syncDailyTracker(nowTs = Date.now()) {
   const todayKey = getLocalDayKey(nowTs);
-  if (state.dailyRouteDay !== todayKey) {
-    state.dailyRouteDay = todayKey;
-    state.dailyRoutePoints = [];
-  }
   if (state.missionsDayKey !== todayKey) {
     state.missionsDayKey = todayKey;
     state.missions = generateDailyMissionsForDay(todayKey);
+    state.goldOpenedToday = 0;
+    state.territoriesClaimedToday = 0;
+    state.postsSpunToday = 0;
   }
-  if (!state.sevenDayCycleStart) {
-    state.sevenDayCycleStart = todayKey;
-  }
-  if (!Array.isArray(state.sevenDayClaimedKeys)) {
-    state.sevenDayClaimedKeys = [];
-  }
-
   if (!state.lastPlayDay) {
     state.lastPlayDay = todayKey;
     state.daysPlayed = Math.max(1, state.daysPlayed || 1);
     state.dailyStreak = Math.max(1, state.dailyStreak || 1);
-    getSevenDayCycleInfo(nowTs);
     return;
   }
-  if (state.lastPlayDay === todayKey) {
-    getSevenDayCycleInfo(nowTs);
-    return;
-  }
+  if (state.lastPlayDay === todayKey) return;
 
   const prevMs = dayKeyToLocalMidnightMs(state.lastPlayDay);
   const currMs = dayKeyToLocalMidnightMs(todayKey);
-  const diffDays = prevMs !== null && currMs !== null
-    ? Math.round((currMs - prevMs) / (24 * 60 * 60 * 1000))
-    : 1;
-
+  const dayMs = 24 * 60 * 60 * 1000;
   state.daysPlayed = (state.daysPlayed || 1) + 1;
-  state.dailyStreak = diffDays === 1 ? (state.dailyStreak || 0) + 1 : 1;
-  state.lastPlayDay = todayKey;
-  getSevenDayCycleInfo(nowTs);
-}
-
-export function getWantedTier(score = state.wantedScore) {
-  let current = WANTED_TIERS[0];
-  for (const t of WANTED_TIERS) {
-    if (score >= t.minScore) current = t;
+  if (prevMs !== null && currMs !== null && currMs - prevMs === dayMs) {
+    state.dailyStreak = (state.dailyStreak || 1) + 1;
+  } else {
+    state.dailyStreak = 1;
   }
-  return current;
-}
-
-export function getLowerProfileCost(score = state.wantedScore) {
-  const cleanScore = Math.max(0, Number(score) || 0);
-  return 180 + cleanScore * 65;
+  state.lastPlayDay = todayKey;
 }
 
 export function getTerritoryRadiusForLevel(level = 1) {
   const lv = Math.max(1, Number(level) || 1);
-  return Math.min(135, 36 + (lv - 1) * 11);
+  return Math.min(260, 85 + (lv - 1) * 20);
 }
 
 export function getDevilFruitBonuses(chest = null) {
-  const owned = Array.isArray(state.devilFruits) ? state.devilFruits : [];
-  if (!owned.length) {
-    return {
-      lootBonusPct: 0,
-      penaltyReductionPct: 0,
-      fruitDropBoost: 1.0,
-      ownedCount: 0,
-      awakenedCount: 0
-    };
+  const list = Array.isArray(state.devilFruits) ? state.devilFruits : [];
+  if (!list.length) {
+    return { lootBonusPct: 0, penaltyReductionPct: 0, fruitDropBoost: 1.0, ownedCount: 0, awakenedCount: 0 };
   }
-  const byId = new Map(DEVIL_FRUIT_CATALOG.map(d => [d.id, d]));
-  let rawLoot = 0;
-  let rawPen = 0;
-  let rawDrop = 0;
-  let matchBonusPct = 0;
+  let lootBonusPct = 0;
+  let penaltyReductionPct = 0;
+  let fruitDropBoost = 1.0;
   let awakenedCount = 0;
 
-  const isEnemy = chest?.rarity?.kind === "enemy";
-  const sourceId = isEnemy ? "enemy" : chest?.rarity?.id;
-
-  for (const entry of owned) {
-    const def = byId.get(entry.id);
+  for (const item of list) {
+    const def = DEVIL_FRUIT_CATALOG.find(d => d.id === item.id);
     if (!def) continue;
-    const isAwakened = Boolean(entry.awakened);
-    if (isAwakened) awakenedCount += 1;
+    const count = Math.max(1, Number(item.count) || 1);
+    const awakened = Boolean(item.awakened);
+    if (awakened) awakenedCount += 1;
 
-    const rarityLoot = def.rarity === "Mítica" ? 1.6 : (def.rarity === "Legendaria" || def.rarity === "Épica" ? 1.1 : 0.75);
-    rawLoot += rarityLoot + (isAwakened ? 1.0 : 0);
-    rawPen += 1.0 + (isAwakened ? 0.9 : 0);
-    rawDrop += 0.015 + (isAwakened ? 0.02 : 0);
+    const rarityBase = def.rarity === "Mítica" ? 3.5 : (def.rarity === "Legendaria" ? 3.0 : (def.rarity === "Épica" ? 2.2 : (def.rarity === "Rara" ? 1.5 : 1.0)));
+    lootBonusPct += rarityBase + Math.min(2.0, (count - 1) * 0.5) + (awakened ? 2.5 : 0);
+    penaltyReductionPct += (awakened ? 2.0 : 0.8);
+    fruitDropBoost += (awakened ? 0.05 : 0.02);
 
-    if (sourceId && Array.isArray(def.sources) && def.sources.includes(sourceId)) {
-      matchBonusPct += isAwakened ? 1.8 : 0.9;
+    if (chest && Array.isArray(def.sources)) {
+      const isEnemy = chest.rarity?.kind === "enemy";
+      const matchSrc = (isEnemy && def.sources.includes("enemy")) || (!isEnemy && def.sources.includes(chest.rarity?.id));
+      if (matchSrc) {
+        lootBonusPct += awakened ? 3.0 : 1.5;
+      }
     }
   }
 
-  const scaledLoot = rawLoot <= 16 ? rawLoot * 0.8 : 12.8 + (rawLoot - 16) * 0.5;
-  const totalLootPct = Math.min(36, Math.round((scaledLoot + Math.min(7, matchBonusPct * 0.7)) * 10) / 10);
-  const penaltyReductionPct = Math.min(22, Math.round(rawPen * 0.75 * 10) / 10);
-  const fruitDropBoost = Math.min(1.5, Math.round((1.0 + rawDrop * 0.7) * 100) / 100);
-
   return {
-    lootBonusPct: totalLootPct,
-    penaltyReductionPct,
-    fruitDropBoost,
-    ownedCount: owned.length,
+    lootBonusPct: Math.min(45, Math.round(lootBonusPct * 10) / 10),
+    penaltyReductionPct: Math.min(25, Math.round(penaltyReductionPct * 10) / 10),
+    fruitDropBoost: Math.min(1.6, Math.round(fruitDropBoost * 100) / 100),
+    ownedCount: list.length,
     awakenedCount
   };
 }
 
 export function getRelicBonuses(chest = null) {
-  const owned = Array.isArray(state.relics) ? state.relics : [];
-  if (!owned.length) {
-    return {
-      lootBonusPct: 0,
-      penaltyReductionPct: 0,
-      radiusBonus: 0,
-      postBonus: 0,
-      chainBonus: 0,
-      diceSecReduction: 0,
-      ownedCount: 0
-    };
+  const list = Array.isArray(state.relics) ? state.relics : [];
+  if (!list.length) {
+    return { lootBonusPct: 0, penaltyReductionPct: 0, radiusBonus: 0, postBonus: 0, chainBonus: 0, diceSecReduction: 0, ownedCount: 0 };
   }
-  const byId = new Map(RELIC_CATALOG.map(r => [r.id, r]));
-  const isEnemy = chest?.rarity?.kind === "enemy";
   let lootBonusPct = 0;
   let penaltyReductionPct = 0;
   let radiusBonus = 0;
   let postBonus = 0;
   let chainBonus = 0;
   let diceSecReduction = 0;
-  const uniqueIds = new Set();
+  let ownedCount = 0;
 
-  for (const item of owned) {
-    const id = typeof item === "string" ? RELIC_CATALOG.find(r => r.name === item)?.id : item?.id;
-    const def = id ? byId.get(id) : null;
+  for (const entry of list) {
+    const def = typeof entry === "string"
+      ? RELIC_CATALOG.find(r => r.name === entry)
+      : RELIC_CATALOG.find(r => r.id === entry.id || r.name === entry.name);
     if (!def) continue;
-    uniqueIds.add(def.id);
-    const count = typeof item === "object" && item?.count ? item.count : 1;
-    const stackMult = 1 + Math.min(2, (count - 1) * 0.25);
+    ownedCount += 1;
+    const count = typeof entry === "object" && entry.count ? Math.max(1, Number(entry.count) || 1) : 1;
+    const stackMult = 1 + Math.min(1.0, (count - 1) * 0.25);
 
-    const weatherMatches = !Array.isArray(def.weatherIds) || def.weatherIds.includes(state.weatherId);
-    if (weatherMatches) {
-      lootBonusPct += (def.lootPct || 0) * stackMult;
-    }
-    if (isEnemy && def.enemyOnlyPct) {
-      lootBonusPct += def.enemyOnlyPct * stackMult;
-    }
+    lootBonusPct += (def.lootPct || 1.0) * stackMult;
     penaltyReductionPct += (def.penPct || 0) * stackMult;
     radiusBonus += def.radiusBonus || 0;
-    postBonus += Math.round((def.postBonus || 0) * stackMult);
-    chainBonus += Math.round((def.chainBonus || 0) * stackMult);
+    postBonus += (def.postBonus || 0) * count;
+    chainBonus += (def.chainBonus || 0) * count;
     diceSecReduction += def.diceSecReduction || 0;
+
+    if (chest) {
+      const isEnemy = chest.rarity?.kind === "enemy";
+      if (def.enemyOnlyPct && isEnemy) {
+        lootBonusPct += def.enemyOnlyPct * stackMult;
+      }
+      if (Array.isArray(def.weatherIds) && def.weatherIds.includes(state.weatherId)) {
+        lootBonusPct += 1.5 * stackMult;
+      }
+    }
   }
 
   return {
-    lootBonusPct: Math.min(24, Math.round(lootBonusPct * 10) / 10),
-    penaltyReductionPct: Math.min(12, Math.round(penaltyReductionPct * 10) / 10),
-    radiusBonus: Math.min(5, radiusBonus),
+    lootBonusPct: Math.min(35, Math.round(lootBonusPct * 10) / 10),
+    penaltyReductionPct: Math.min(15, Math.round(penaltyReductionPct * 10) / 10),
+    radiusBonus: Math.min(8, radiusBonus),
     postBonus,
     chainBonus,
     diceSecReduction: Math.min(12, diceSecReduction),
-    ownedCount: uniqueIds.size
+    ownedCount
   };
 }
 
@@ -846,44 +805,56 @@ export function getEquippedTitleObj() {
 }
 
 export function getActivePointerStyle() {
-  return GPS_POINTER_STYLES.find(p => p.id === state.pointerStyleId) || GPS_POINTER_STYLES[0];
+  const list = Array.isArray(state.unlockedPointerIds) ? state.unlockedPointerIds : ["compass_gold"];
+  const found = GPS_POINTER_STYLES.find(p => p.id === state.pointerStyleId && (p.starter || list.includes(p.id)));
+  return found || GPS_POINTER_STYLES[0];
 }
 
-export function getTerritoryReachBonus(lat = state.lat, lon = state.lon) {
-  const R = 6371000;
-  const toRad = d => (d * Math.PI) / 180;
-  const inside = (state.territories || []).some(t => {
-    if (typeof t.lat !== "number" || typeof t.lon !== "number") return false;
-    const dLat = toRad(t.lat - lat);
-    const dLon = toRad(t.lon - lon);
-    const a =
-      Math.sin(dLat / 2) ** 2 +
-      Math.cos(toRad(lat)) * Math.cos(toRad(t.lat)) * Math.sin(dLon / 2) ** 2;
-    const dist = 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return dist <= (t.radius || getTerritoryRadiusForLevel(t.level || 1));
-  });
-  return inside ? 22 : 0;
+export function getWantedTier() {
+  let current = WANTED_TIERS[0];
+  for (const tier of WANTED_TIERS) {
+    if (state.wantedScore >= tier.minScore) current = tier;
+  }
+  return current;
 }
 
-export function getActiveOpenRadius() {
-  const weather = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
+export function getLowerProfileCost() {
+  const lv = getWantedTier().level || 0;
+  return 110 + lv * 55;
+}
+
+export function getActiveOpenRadius(territoryBonus = 0) {
+  const magnetBonus = state.magnetCharges > 0 ? 35 : 0;
   const namiBonus = hasCrewPerk("nami_log") ? 4 : 0;
   const relicBonus = getRelicBonuses().radiusBonus || 0;
-  const territoryBonus = getTerritoryReachBonus(state.lat, state.lon);
-  return Math.max(
-    15,
-    BASE_RADIUS_METERS +
-      (state.magnetCharges > 0 ? 35 : 0) +
-      (weather.bonusRadius || 0) +
-      namiBonus +
-      relicBonus +
-      territoryBonus
-  );
+  const weatherObj = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
+  const weatherBonus = weatherObj.bonusRadius || 0;
+  return Math.max(20, BASE_RADIUS_METERS + magnetBonus + namiBonus + relicBonus + weatherBonus + territoryBonus);
+}
+
+export function pruneMemoriesSmart(list) {
+  const arr = Array.isArray(list) ? [...list] : [];
+  const maxKeep = MAX_MEMORY_BASE + (state.territories || []).length * 10;
+  if (arr.length <= maxKeep) return arr;
+
+  const protectedItems = [];
+  const normalItems = [];
+  for (const item of arr) {
+    if (item && (item.pinned || item.highlight || item.highlightName)) {
+      protectedItems.push(item);
+    } else {
+      normalItems.push(item);
+    }
+  }
+  const allowedNormal = Math.max(0, maxKeep - protectedItems.length);
+  return [...protectedItems, ...normalItems.slice(0, allowedNormal)];
 }
 
 export function exportSaveData() {
+  syncDailyTracker();
   return {
     version: 14,
+    exportedAt: new Date().toISOString(),
     berries: state.berries,
     openedCount: state.openedCount,
     enemiesWonCount: state.enemiesWonCount,
@@ -891,12 +862,11 @@ export function exportSaveData() {
     bestStreak: state.bestStreak,
     bestSingleLoot: state.bestSingleLoot,
     wantedScore: state.wantedScore,
-    chainsCompleted: state.chainsCompleted,
-    lastTreasureChainDay: state.lastTreasureChainDay || null,
     lootBonusPct: state.lootBonusPct,
     magnetCharges: state.magnetCharges,
     doubleLootCharges: state.doubleLootCharges,
-    frenzyCharges: state.frenzyCharges || 0,
+    frenzyCharges: state.frenzyCharges,
+    localRadarActiveUntil: state.localRadarActiveUntil,
     inventory: state.inventory,
     relics: state.relics,
     collectedCrew: state.collectedCrew,
@@ -905,16 +875,18 @@ export function exportSaveData() {
     daysPlayed: state.daysPlayed,
     dailyStreak: state.dailyStreak,
     lastPlayDay: state.lastPlayDay,
-    missionsDayKey: state.missionsDayKey || getLocalDayKey(),
-    sevenDayCycleStart: state.sevenDayCycleStart || getLocalDayKey(),
-    sevenDayClaimedKeys: Array.isArray(state.sevenDayClaimedKeys) ? state.sevenDayClaimedKeys : [],
+    missionsDayKey: state.missionsDayKey,
+    sevenDayCycleStart: state.sevenDayCycleStart,
+    sevenDayClaimedKeys: state.sevenDayClaimedKeys,
     dailyBonusClaimedDay: state.dailyBonusClaimedDay,
     missions: state.missions,
     territories: state.territories,
-    openedRecord: state.openedRecord,
-    dailyRoutePoints: Array.isArray(state.dailyRoutePoints) ? state.dailyRoutePoints : [],
-    dailyRouteDay: state.dailyRouteDay || getLocalDayKey(),
-    showDailyRoute: typeof state.showDailyRoute === "boolean" ? state.showDailyRoute : true,
+    openedRecord: pruneMemoriesSmart(state.openedRecord),
+    dailyRoutePoints: state.dailyRoutePoints,
+    dailyRouteDay: state.dailyRouteDay,
+    showDailyRoute: state.showDailyRoute,
+    chainsCompleted: state.chainsCompleted,
+    lastTreasureChainDay: state.lastTreasureChainDay,
     nodeFilter: state.nodeFilter,
     snapToOsm: state.snapToOsm,
     filterPoorGps: state.filterPoorGps,
@@ -924,6 +896,7 @@ export function exportSaveData() {
     autoWeather: state.autoWeather,
     lastWeatherChangeAt: state.lastWeatherChangeAt,
     soundFeedback: state.soundFeedback,
+    maxPoorAccuracyMeters: state.maxPoorAccuracyMeters,
     radiusMeters: state.radiusMeters,
     logPoseMode: state.logPoseMode,
     weatherId: state.weatherId,
@@ -937,124 +910,119 @@ export function exportSaveData() {
     flashBounty: state.flashBounty,
     flashBountyDoneCount: state.flashBountyDoneCount,
     unlockedFunnyIds: state.unlockedFunnyIds,
-    equippedTitleId: state.equippedTitleId || "ut_grumete",
-    pointerStyleId: state.pointerStyleId || "compass_gold",
-    unlockedPointerIds: Array.isArray(state.unlockedPointerIds) && state.unlockedPointerIds.length ? state.unlockedPointerIds : ["compass_gold"],
-    lastEasterKey: state.lastEasterKey || null,
-    lastDiceRollAt: state.lastDiceRollAt || 0,
-    lastAmbushAt: state.lastAmbushAt || 0,
-    ambushesWonCount: state.ambushesWonCount || 0,
-    secretEggsFound: Array.isArray(state.secretEggsFound) ? state.secretEggsFound : []
+    equippedTitleId: state.equippedTitleId,
+    pointerStyleId: state.pointerStyleId,
+    unlockedPointerIds: state.unlockedPointerIds,
+    lastEasterKey: state.lastEasterKey,
+    lastDiceRollAt: state.lastDiceRollAt,
+    lastAmbushAt: state.lastAmbushAt,
+    ambushesWonCount: state.ambushesWonCount,
+    secretEggsFound: state.secretEggsFound,
+    lastKnownPos: { lat: state.lat, lon: state.lon }
   };
 }
 
-export function applyLoadedSave(p) {
-  if (!p || typeof p !== "object") return false;
-  if (typeof p.berries === "number") state.berries = p.berries;
-  if (typeof p.openedCount === "number") state.openedCount = p.openedCount;
-  if (typeof p.enemiesWonCount === "number") state.enemiesWonCount = p.enemiesWonCount;
-  if (typeof p.streakCount === "number") state.streakCount = p.streakCount;
-  if (typeof p.bestStreak === "number") state.bestStreak = p.bestStreak;
-  if (typeof p.bestSingleLoot === "number") state.bestSingleLoot = p.bestSingleLoot;
-  if (typeof p.wantedScore === "number") state.wantedScore = p.wantedScore;
-  if (typeof p.chainsCompleted === "number") state.chainsCompleted = p.chainsCompleted;
-  if (typeof p.lastTreasureChainDay === "string" || p.lastTreasureChainDay === null) {
-    state.lastTreasureChainDay = p.lastTreasureChainDay;
+export function applyLoadedSave(parsed) {
+  if (!parsed || typeof parsed !== "object") return false;
+  state.berries = typeof parsed.berries === "number" ? parsed.berries : 300;
+  state.openedCount = typeof parsed.openedCount === "number" ? parsed.openedCount : 0;
+  state.enemiesWonCount = typeof parsed.enemiesWonCount === "number" ? parsed.enemiesWonCount : 0;
+  state.streakCount = typeof parsed.streakCount === "number" ? parsed.streakCount : 0;
+  state.bestStreak = typeof parsed.bestStreak === "number" ? parsed.bestStreak : state.streakCount;
+  state.bestSingleLoot = typeof parsed.bestSingleLoot === "number" ? parsed.bestSingleLoot : 0;
+  state.wantedScore = typeof parsed.wantedScore === "number" ? parsed.wantedScore : 0;
+  state.lootBonusPct = typeof parsed.lootBonusPct === "number" ? parsed.lootBonusPct : 0;
+  state.magnetCharges = typeof parsed.magnetCharges === "number" ? parsed.magnetCharges : 0;
+  state.doubleLootCharges = typeof parsed.doubleLootCharges === "number" ? parsed.doubleLootCharges : 0;
+  state.frenzyCharges = typeof parsed.frenzyCharges === "number" ? parsed.frenzyCharges : 0;
+  state.localRadarActiveUntil = typeof parsed.localRadarActiveUntil === "number" ? parsed.localRadarActiveUntil : 0;
+  state.inventory = {
+    shield: parsed.inventory?.shield ?? 1,
+    magnet: parsed.inventory?.magnet ?? 1,
+    rum: parsed.inventory?.rum ?? 1,
+    local_radar: parsed.inventory?.local_radar ?? 0,
+    frenzy_lure: parsed.inventory?.frenzy_lure ?? 0
+  };
+  state.relics = Array.isArray(parsed.relics) ? parsed.relics : [];
+  state.collectedCrew = Array.isArray(parsed.collectedCrew) ? parsed.collectedCrew : [];
+  state.supplyPosts = Array.isArray(parsed.supplyPosts) ? parsed.supplyPosts.slice(0, 24) : [];
+  state.claimedEndgameIds = Array.isArray(parsed.claimedEndgameIds) ? parsed.claimedEndgameIds : [];
+  state.daysPlayed = typeof parsed.daysPlayed === "number" ? Math.max(1, parsed.daysPlayed) : 1;
+  state.dailyStreak = typeof parsed.dailyStreak === "number" ? Math.max(1, parsed.dailyStreak) : 1;
+  state.lastPlayDay = typeof parsed.lastPlayDay === "string" ? parsed.lastPlayDay : getLocalDayKey();
+  state.missionsDayKey = typeof parsed.missionsDayKey === "string" ? parsed.missionsDayKey : getLocalDayKey();
+  state.sevenDayCycleStart = typeof parsed.sevenDayCycleStart === "string" ? parsed.sevenDayCycleStart : getLocalDayKey();
+  state.sevenDayClaimedKeys = Array.isArray(parsed.sevenDayClaimedKeys) ? parsed.sevenDayClaimedKeys : [];
+  state.dailyBonusClaimedDay = typeof parsed.dailyBonusClaimedDay === "string" ? parsed.dailyBonusClaimedDay : null;
+  state.missions = Array.isArray(parsed.missions) && parsed.missions.length
+    ? parsed.missions
+    : generateDailyMissionsForDay(state.missionsDayKey);
+  state.territories = Array.isArray(parsed.territories) ? parsed.territories.slice(0, MAX_TERRITORIES) : [];
+  const rawRecord = Array.isArray(parsed.openedRecord) ? parsed.openedRecord : [];
+  state.openedRecord = pruneMemoriesSmart(rawRecord);
+  state.dailyRouteDay = typeof parsed.dailyRouteDay === "string" ? parsed.dailyRouteDay : getLocalDayKey();
+  state.dailyRoutePoints = Array.isArray(parsed.dailyRoutePoints) ? parsed.dailyRoutePoints.slice(-600) : [];
+  state.showDailyRoute = typeof parsed.showDailyRoute === "boolean" ? parsed.showDailyRoute : true;
+  state.chainsCompleted = typeof parsed.chainsCompleted === "number" ? parsed.chainsCompleted : 0;
+  state.lastTreasureChainDay = typeof parsed.lastTreasureChainDay === "string" ? parsed.lastTreasureChainDay : null;
+  state.nodeFilter = MAP_NODE_FILTERS[parsed.nodeFilter] ? parsed.nodeFilter : "all";
+  state.snapToOsm = typeof parsed.snapToOsm === "boolean" ? parsed.snapToOsm : true;
+  state.filterPoorGps = typeof parsed.filterPoorGps === "boolean" ? parsed.filterPoorGps : true;
+  state.smoothMarker = typeof parsed.smoothMarker === "boolean" ? parsed.smoothMarker : true;
+  state.followCamera = typeof parsed.followCamera === "boolean" ? parsed.followCamera : false;
+  state.autoRespawn = typeof parsed.autoRespawn === "boolean" ? parsed.autoRespawn : true;
+  state.autoWeather = typeof parsed.autoWeather === "boolean" ? parsed.autoWeather : true;
+  state.lastWeatherChangeAt = typeof parsed.lastWeatherChangeAt === "number" ? parsed.lastWeatherChangeAt : Date.now();
+  state.soundFeedback = typeof parsed.soundFeedback === "boolean" ? parsed.soundFeedback : true;
+  state.maxPoorAccuracyMeters = typeof parsed.maxPoorAccuracyMeters === "number" ? parsed.maxPoorAccuracyMeters : 75;
+  state.radiusMeters = typeof parsed.radiusMeters === "number" ? parsed.radiusMeters : 650;
+  state.logPoseMode = LOGPOSE_MODES[parsed.logPoseMode] ? parsed.logPoseMode : "auto";
+  state.weatherId = SEA_WEATHER_EVENTS.some(w => w.id === parsed.weatherId) ? parsed.weatherId : "calm";
+  state.customLandmarks = Array.isArray(parsed.customLandmarks) ? parsed.customLandmarks.slice(0, 60) : [];
+  state.visitedPlaces = Array.isArray(parsed.visitedPlaces) ? parsed.visitedPlaces.slice(0, 80) : [];
+  state.devilFruits = Array.isArray(parsed.devilFruits) ? parsed.devilFruits.slice(0, 40) : [];
+  state.sakeSipCount = typeof parsed.sakeSipCount === "number" ? parsed.sakeSipCount : 0;
+  state.allInStreakCount = typeof parsed.allInStreakCount === "number" ? parsed.allInStreakCount : 0;
+  state.busterCallUntil = typeof parsed.busterCallUntil === "number" ? parsed.busterCallUntil : 0;
+  state.busterCallWonCount = typeof parsed.busterCallWonCount === "number" ? parsed.busterCallWonCount : 0;
+  state.flashBounty = parsed.flashBounty && typeof parsed.flashBounty === "object" ? parsed.flashBounty : null;
+  state.flashBountyDoneCount = typeof parsed.flashBountyDoneCount === "number" ? parsed.flashBountyDoneCount : 0;
+  state.unlockedFunnyIds = Array.isArray(parsed.unlockedFunnyIds) ? parsed.unlockedFunnyIds : [];
+  state.equippedTitleId = typeof parsed.equippedTitleId === "string" ? parsed.equippedTitleId : "ut_grumete";
+  state.unlockedPointerIds = Array.isArray(parsed.unlockedPointerIds) && parsed.unlockedPointerIds.length
+    ? [...new Set(["compass_gold", ...parsed.unlockedPointerIds])]
+    : ["compass_gold"];
+  state.pointerStyleId = typeof parsed.pointerStyleId === "string" ? parsed.pointerStyleId : "compass_gold";
+  state.lastEasterKey = typeof parsed.lastEasterKey === "string" ? parsed.lastEasterKey : null;
+  state.lastDiceRollAt = typeof parsed.lastDiceRollAt === "number" && parsed.lastDiceRollAt > 0 ? parsed.lastDiceRollAt : 0;
+  state.lastAmbushAt = typeof parsed.lastAmbushAt === "number" && parsed.lastAmbushAt > 0 ? parsed.lastAmbushAt : 0;
+  state.ambushesWonCount = typeof parsed.ambushesWonCount === "number" ? parsed.ambushesWonCount : 0;
+  state.secretEggsFound = Array.isArray(parsed.secretEggsFound) ? parsed.secretEggsFound : [];
+
+  if (parsed.lastKnownPos && typeof parsed.lastKnownPos.lat === "number" && typeof parsed.lastKnownPos.lon === "number") {
+    state.lat = parsed.lastKnownPos.lat;
+    state.lon = parsed.lastKnownPos.lon;
   }
-  if (typeof p.lootBonusPct === "number") state.lootBonusPct = p.lootBonusPct;
-  if (typeof p.magnetCharges === "number") state.magnetCharges = p.magnetCharges;
-  if (typeof p.doubleLootCharges === "number") state.doubleLootCharges = p.doubleLootCharges;
-  if (typeof p.frenzyCharges === "number") state.frenzyCharges = p.frenzyCharges;
-  if (p.inventory && typeof p.inventory === "object") {
-    const mergedInv = { shield: 0, magnet: 0, rum: 0, local_radar: 0, frenzy_lure: 0, ...p.inventory };
-    if (typeof p.inventory.magnet === "number" && typeof p.magnetCharges !== "number") {
-      mergedInv.magnet = p.inventory.magnet;
-    }
-    state.inventory = mergedInv;
-  }
-  if (Array.isArray(p.relics)) state.relics = p.relics;
-  if (Array.isArray(p.collectedCrew)) state.collectedCrew = p.collectedCrew;
-  if (Array.isArray(p.supplyPosts)) state.supplyPosts = p.supplyPosts;
-  if (Array.isArray(p.claimedEndgameIds)) state.claimedEndgameIds = p.claimedEndgameIds;
-  if (typeof p.daysPlayed === "number") state.daysPlayed = p.daysPlayed;
-  if (typeof p.dailyStreak === "number") state.dailyStreak = p.dailyStreak;
-  if (typeof p.lastPlayDay === "string") state.lastPlayDay = p.lastPlayDay;
-  if (typeof p.missionsDayKey === "string") state.missionsDayKey = p.missionsDayKey;
-  if (typeof p.sevenDayCycleStart === "string") state.sevenDayCycleStart = p.sevenDayCycleStart;
-  if (Array.isArray(p.sevenDayClaimedKeys)) state.sevenDayClaimedKeys = p.sevenDayClaimedKeys;
-  if (typeof p.dailyBonusClaimedDay === "string" || p.dailyBonusClaimedDay === null) {
-    state.dailyBonusClaimedDay = p.dailyBonusClaimedDay;
-  }
-  if (Array.isArray(p.missions)) state.missions = p.missions;
-  if (Array.isArray(p.territories)) {
-    state.territories = p.territories.map(t => ({
-      ...t,
-      customName: typeof t.customName === "string" ? t.customName : "",
-      pendingInvestment: typeof t.pendingInvestment === "number" ? t.pendingInvestment : 0,
-      lastTributeDay: typeof t.lastTributeDay === "string" ? t.lastTributeDay : null
-    }));
-  }
-  if (Array.isArray(p.openedRecord)) state.openedRecord = p.openedRecord;
-  if (Array.isArray(p.dailyRoutePoints)) state.dailyRoutePoints = p.dailyRoutePoints;
-  if (typeof p.dailyRouteDay === "string") state.dailyRouteDay = p.dailyRouteDay;
-  if (typeof p.showDailyRoute === "boolean") state.showDailyRoute = p.showDailyRoute;
-  if (typeof p.nodeFilter === "string") state.nodeFilter = p.nodeFilter;
-  if (typeof p.snapToOsm === "boolean") state.snapToOsm = p.snapToOsm;
-  if (typeof p.filterPoorGps === "boolean") state.filterPoorGps = p.filterPoorGps;
-  if (typeof p.smoothMarker === "boolean") state.smoothMarker = p.smoothMarker;
-  if (typeof p.followCamera === "boolean") state.followCamera = p.followCamera;
-  if (typeof p.autoRespawn === "boolean") state.autoRespawn = p.autoRespawn;
-  if (typeof p.autoWeather === "boolean") state.autoWeather = p.autoWeather;
-  if (typeof p.lastWeatherChangeAt === "number") state.lastWeatherChangeAt = p.lastWeatherChangeAt;
-  if (typeof p.soundFeedback === "boolean") state.soundFeedback = p.soundFeedback;
-  if (typeof p.radiusMeters === "number") state.radiusMeters = p.radiusMeters;
-  if (typeof p.logPoseMode === "string") state.logPoseMode = p.logPoseMode;
-  if (typeof p.weatherId === "string" && SEA_WEATHER_EVENTS.some(w => w.id === p.weatherId)) {
-    state.weatherId = p.weatherId;
-  }
-  if (Array.isArray(p.customLandmarks)) state.customLandmarks = p.customLandmarks;
-  if (Array.isArray(p.visitedPlaces)) state.visitedPlaces = p.visitedPlaces;
-  if (Array.isArray(p.devilFruits)) state.devilFruits = p.devilFruits;
-  if (typeof p.sakeSipCount === "number") state.sakeSipCount = p.sakeSipCount;
-  if (typeof p.allInStreakCount === "number") state.allInStreakCount = p.allInStreakCount;
-  if (typeof p.busterCallUntil === "number") state.busterCallUntil = p.busterCallUntil;
-  if (typeof p.busterCallWonCount === "number") state.busterCallWonCount = p.busterCallWonCount;
-  if (p.flashBounty && typeof p.flashBounty === "object") state.flashBounty = p.flashBounty;
-  if (typeof p.flashBountyDoneCount === "number") state.flashBountyDoneCount = p.flashBountyDoneCount;
-  if (Array.isArray(p.unlockedFunnyIds)) state.unlockedFunnyIds = p.unlockedFunnyIds;
-  if (typeof p.equippedTitleId === "string") state.equippedTitleId = p.equippedTitleId;
-  if (typeof p.pointerStyleId === "string") state.pointerStyleId = p.pointerStyleId;
-  if (Array.isArray(p.unlockedPointerIds) && p.unlockedPointerIds.length) state.unlockedPointerIds = Array.from(new Set(["compass_gold", ...p.unlockedPointerIds]));
-  if (typeof p.lastEasterKey === "string" || p.lastEasterKey === null) state.lastEasterKey = p.lastEasterKey;
-  if (typeof p.lastDiceRollAt === "number") state.lastDiceRollAt = p.lastDiceRollAt;
-  if (typeof p.lastAmbushAt === "number") state.lastAmbushAt = p.lastAmbushAt;
-  if (typeof p.ambushesWonCount === "number") state.ambushesWonCount = p.ambushesWonCount;
-  if (Array.isArray(p.secretEggsFound)) state.secretEggsFound = Array.from(new Set(p.secretEggsFound));
-  state.bestStreak = Math.max(state.bestStreak || 0, state.streakCount || 0);
-  syncDailyTracker();
-  rotateSeaWeatherIfNeeded();
+
+  rotateSeaWeatherIfNeeded(Date.now(), false);
+  syncDailyTracker(Date.now());
   return true;
+}
+
+export function saveProgress() {
+  try {
+    state.openedRecord = pruneMemoriesSmart(state.openedRecord);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(exportSaveData()));
+  } catch (_) {}
 }
 
 export function loadSave() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) applyLoadedSave(JSON.parse(raw));
-    else syncDailyTracker();
-  } catch (_) {
-    syncDailyTracker();
-  }
-}
-
-export function saveProgress() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(exportSaveData()));
-}
-
-export function pruneMemoriesSmart(list) {
-  const protectedItems = list.filter(item => Boolean(item.pinned || item.highlight));
-  const normalItems = list.filter(item => !item.pinned && !item.highlight);
-  const allowedNormal = Math.max(0, MAX_MEMORY_BASE - protectedItems.length);
-  const keptNormal = normalItems.slice(0, allowedNormal);
-  const keptSet = new Set([...protectedItems, ...keptNormal]);
-  return list.filter(item => keptSet.has(item));
+    if (!raw) {
+      syncDailyTracker(Date.now());
+      return;
+    }
+    applyLoadedSave(JSON.parse(raw));
+  } catch (_) {}
 }
