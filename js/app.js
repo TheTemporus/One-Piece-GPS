@@ -731,7 +731,7 @@ function openSupplyPostModal(postId) {
         <span class="med-sub" id="pokestopSub">${!inReach ? "LEJOS" : (ready ? "TOCA / GIRA" : formatRemainingMs(rem))}</span>
       </div>
       <div id="pokestopResult">
-        <div class="card-sub">${!inReach ? `Acércate a menos de ${openRadius} m para hacer girar esta parada.` : (ready ? "Pulsa el medallón para girarlo como en Pokémon GO y soltar el botín." : `Vuelve en ${formatRemainingMs(rem)} para recoger suministros.`)}</div>
+        <div class="card-sub">${!inReach ? `Acércate a menos de ${openRadius} m para hacer girar esta parada.` : (ready ? "Pulsa el medallón para girarlo y soltar el botín." : `Vuelve en ${formatRemainingMs(rem)} para recoger suministros.`)}</div>
       </div>
     </div>
     <div class="control-row">
