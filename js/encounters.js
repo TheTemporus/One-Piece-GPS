@@ -46,6 +46,7 @@ import {
   openSheet,
   playFeedback,
   registerUiCoreHooks,
+  showMapPointBuffsSheet,
   showToast,
   showWantedAndProfileSheet,
   syncWeatherVisualEffects,
@@ -68,7 +69,6 @@ import {
   renderTerritories,
   setMemoryFilterMode,
   setShowMemoryPins,
-  showMapPointBuffsSheet,
   syncDiceVisibility,
   tryUnlockPointerFromTreasure,
   updateHud
@@ -97,8 +97,8 @@ export function escapeJsAttr(str) {
     .replace(/\\/g, "\\\\")
     .replace(/'/g, "\\'")
     .replace(/"/g, "&quot;")
-    .replace(/</g, "\x3c")
-    .replace(/>/g, "\x3e")
+    .replace(/</g, "\\x3c")
+    .replace(/>/g, "\\x3e")
     .replace(/\n/g, " ")
     .replace(/\r/g, " ");
 }
