@@ -772,84 +772,44 @@ textarea.json-box {
   pointer-events: none;
 }
 
-/* --- Temática One Piece / Carta Náutica --- */
-.leaflet-tile-pane {
-  filter: saturate(1.18) hue-rotate(-8deg) brightness(0.86) contrast(1.08);
-  transition: filter 0.35s ease;
+.buff-tag.weather-tag {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
 }
 
-body.weather-storm .leaflet-tile-pane {
-  filter: saturate(0.75) hue-rotate(12deg) brightness(0.68) contrast(1.22);
+body.weather-storm .buff-tag.weather-tag {
+  background: rgba(248, 113, 113, 0.22);
+  border-color: rgba(248, 113, 113, 0.48);
+  color: #fecaca;
 }
 
-body.weather-gold_rush .leaflet-tile-pane {
-  filter: saturate(1.32) sepia(0.14) brightness(0.92) contrast(1.1);
-}
-
-.sea-vignette {
-  position: fixed;
-  inset: 0;
-  z-index: 250;
-  pointer-events: none;
-  background: radial-gradient(circle at center, transparent 56%, rgba(2, 6, 23, 0.52) 100%);
-  box-shadow: inset 0 0 42px rgba(251, 191, 36, 0.12);
-}
-
-.weather-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 260;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.35s ease, background 0.35s ease;
-}
-
-.weather-overlay.is-storm {
-  opacity: 1;
-  background:
-    repeating-linear-gradient(
-      -68deg,
-      rgba(148, 163, 184, 0.08) 0px,
-      rgba(148, 163, 184, 0.08) 2px,
-      transparent 2px,
-      transparent 16px
-    ),
-    radial-gradient(circle at 50% 15%, rgba(56, 189, 248, 0.14), rgba(15, 23, 42, 0.32));
-}
-
-.weather-overlay.is-gold_rush {
-  opacity: 1;
-  background: radial-gradient(circle at 50% 30%, rgba(251, 191, 36, 0.15), rgba(245, 158, 11, 0.04) 65%, transparent 100%);
-}
-
-.wanted-chip {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(251, 191, 36, 0.14);
-  border: 1px solid rgba(251, 191, 36, 0.42);
+body.weather-gold_rush .buff-tag.weather-tag {
+  background: rgba(251, 191, 36, 0.24);
+  border-color: rgba(251, 191, 36, 0.52);
   color: #fde68a;
-  font-weight: 800;
-  font-size: 11px;
-  max-width: 145px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.hud-pill,
-.logpose-bar {
-  border-color: rgba(251, 191, 36, 0.34);
+body.weather-tail_wind .buff-tag.weather-tag {
+  background: rgba(52, 211, 153, 0.22);
+  border-color: rgba(52, 211, 153, 0.48);
+  color: #a7f3d0;
 }
 
-.compass-ring {
-  box-shadow: 0 0 12px rgba(251, 191, 36, 0.25);
+body.weather-florian_fog .buff-tag.weather-tag {
+  background: rgba(203, 213, 225, 0.2);
+  border-color: rgba(203, 213, 225, 0.45);
+  color: #e2e8f0;
 }
 
-.chest-marker {
-  animation: opBob 2.6s ease-in-out infinite;
+body.weather-volcanic_sea .buff-tag.weather-tag {
+  background: rgba(251, 113, 133, 0.24);
+  border-color: rgba(251, 113, 133, 0.5);
+  color: #fecdd3;
 }
 
-@keyframes opBob {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-2.5px); }
+body.weather-calm_belt .buff-tag.weather-tag {
+  background: rgba(45, 212, 191, 0.22);
+  border-color: rgba(45, 212, 191, 0.48);
+  color: #99f6e4;
 }
