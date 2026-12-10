@@ -64,20 +64,205 @@ let mapLongPressTimer = null;
 let mapLongPressFired = false;
 let lastRangeAlertKey = "";
 
+// ==========================================
+// 1. GESTIÓN DEL DADO (COOLDOWN, VISIBILIDAD Y ESTADO)
+// ==========================================
 function getDiceRemainingMs(nowTs = Date.now()) {
-  return Math.max(0, DICE_COOLDOWN_MS - (nowTs - (state.lastDiceRollAt || 0)));
+  const lastRoll = Number(state.lastDiceRollAt || 0);
+  if (!Number.isFinite(lastRoll) || lastRoll <= 0) return 0;
+  // Evita que un reloj atrasado o un valor futuro bloquee el dado indefinidamente
+  const elapsed = nowTs - lastRoll;
+  if (elapsed < 0) {
+    state.lastDiceRollAt = 0;
+    return 0;
+  }
+  return Math.max(0, DICE_COOLDOWN_MS - elapsed);
+}
+
+let currentActiveTab = null;
+
+function isSheetOpen() {
+  const backdrop = document.getElementById("modalBackdrop");
+  return Boolean(backdrop && backdrop.classList.contains("open"));
+}
+
+function syncDockActiveState() {
+  document.querySelectorAll(".dock-btn").forEach(btn => {
+    btn.classList.toggle("active", Boolean(currentActiveTab) && btn.dataset.tab === currentActiveTab);
+  });
+}
+
+function syncMapFloatingButtons(nowTs = Date.now()) {
+  const respawnBtn = document.getElementById("respawnBtn");
+  const centerBtn = document.getElementById("centerBtn");
+  const hideByTab =
+    currentActiveTab === "quests" ||
+    currentActiveTab === "bag" ||
+    currentActiveTab === "shop" ||
+    currentActiveTab === "config";
+  const hideForOverlay = hideByTab || isSheetOpen();
+
+  if (centerBtn) {
+    centerBtn.classList.toggle("is-hidden", hideForOverlay);
+  }
+
+  if (!respawnBtn) return;
+  const remainingMs = getDiceRemainingMs(nowTs);
+  const onCooldown = remainingMs > 0;
+
+  respawnBtn.classList.toggle("is-hidden", hideForOverlay);
+  respawnBtn.classList.toggle("is-cooldown", onCooldown);
+  respawnBtn.disabled = false; // Nunca bloquear el clic en silencio para poder mostrar el contador exacto
+  respawnBtn.setAttribute("aria-disabled", onCooldown ? "true" : "false");
+  respawnBtn.title = onCooldown
+    ? `Dado en enfriamiento: ${formatRemainingMs(remainingMs)} restantes`
+    : "Tirar dado para regenerar encuentros";
 }
 
 function syncDiceVisibility(nowTs = Date.now()) {
-  const respawnBtn = document.getElementById("respawnBtn");
-  if (!respawnBtn) return;
-  const activeTab = document.querySelector(".dock-btn.active")?.dataset.tab;
-  const hideByTab = activeTab === "quests" || activeTab === "bag" || activeTab === "shop" || activeTab === "config";
-  const onCooldown = getDiceRemainingMs(nowTs) > 0;
-  const shouldHide = hideByTab || onCooldown;
+  syncMapFloatingButtons(nowTs);
+}
 
-  respawnBtn.classList.toggle("is-hidden", shouldHide);
-  respawnBtn.disabled = onCooldown;
+
+// ==========================================
+// 1B. FILTRO ANTI-MAR (OVERPASS + OSM) Y PATRULLA DE ENEMIGOS
+// ==========================================
+const ENEMY_PATROL_INTERVAL_MS = 4500;
+const WATER_CHECK_RADIUS_M = 28;
+const OVERPASS_TIMEOUT_MS = 2200;
+const waterCheckCache = new Map();
+
+function offsetLatLonMeters(lat, lon, distMeters, bearingDeg) {
+  const R = 6378137;
+  const brng = (bearingDeg * Math.PI) / 180;
+  const dByR = distMeters / R;
+  const lat1 = (lat * Math.PI) / 180;
+  const lon1 = (lon * Math.PI) / 180;
+
+  const lat2 = Math.asin(
+    Math.sin(lat1) * Math.cos(dByR) +
+    Math.cos(lat1) * Math.sin(dByR) * Math.cos(brng)
+  );
+  const lon2 = lon1 + Math.atan2(
+    Math.sin(brng) * Math.sin(dByR) * Math.cos(lat1),
+    Math.cos(dByR) - Math.sin(lat1) * Math.sin(lat2)
+  );
+  return {
+    lat: (lat2 * 180) / Math.PI,
+    lon: (lon2 * 180) / Math.PI
+  };
+}
+
+async function hasWaterNearPointOverpass(lat, lon, radiusM = WATER_CHECK_RADIUS_M) {
+  const key = `${lat.toFixed(4)}_${lon.toFixed(4)}_${radiusM}`;
+  if (waterCheckCache.has(key)) {
+    const cached = waterCheckCache.get(key);
+    if (Date.now() - cached.at < 10 * 60 * 1000) return cached.hasWater;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OVERPASS_TIMEOUT_MS);
+  try {
+    const query = `[out:json][timeout:2];(way(around:${radiusM},${lat},${lon})["natural"="water"];way(around:${radiusM},${lat},${lon})["waterway"];relation(around:${radiusM},${lat},${lon})["natural"="water"];);out ids 1;`;
+    const res = await fetch("https://overpass-api.de/api/interpreter", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+      body: `data=${encodeURIComponent(query)}`,
+      signal: controller.signal
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    const found = Array.isArray(data?.elements) && data.elements.length > 0;
+    waterCheckCache.set(key, { hasWater: found, at: Date.now() });
+    return found;
+  } catch (_) {
+    // Si Overpass tarda o falla, no bloqueamos la generación ni el juego
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function isLikelyOnLand(lat, lon, osmPool = []) {
+  if (typeof lat !== "number" || typeof lon !== "number" || Number.isNaN(lat) || Number.isNaN(lon)) {
+    return false;
+  }
+  if (Array.isArray(osmPool) && osmPool.length > 0) {
+    const nearRoad = osmPool.some(pt => distanceMeters(lat, lon, pt.lat, pt.lon) <= 32);
+    if (nearRoad) {
+      const waterNearRoad = await hasWaterNearPointOverpass(lat, lon, WATER_CHECK_RADIUS_M);
+      return !waterNearRoad;
+    }
+  }
+  const hasWater = await hasWaterNearPointOverpass(lat, lon, WATER_CHECK_RADIUS_M);
+  return !hasWater;
+}
+
+async function pickLandPointAround(centerLat, centerLon, minR = 65, maxR = 260, osmPool = null) {
+  let pool = Array.isArray(osmPool) ? osmPool : [];
+  if (!pool.length && state.snapToOsm) {
+    try {
+      pool = await fetchOsmCandidates(centerLat, centerLon, Math.max(maxR, 300));
+    } catch (_) {
+      pool = [];
+    }
+  }
+
+  // Priorizamos candidatos de calles/caminos de OSM dentro del rango
+  const roadCandidates = pool.filter(pt => {
+    const d = distanceMeters(centerLat, centerLon, pt.lat, pt.lon);
+    return d >= Math.min(25, minR * 0.5) && d <= maxR;
+  });
+
+  const shuffledRoads = [...roadCandidates].sort(() => Math.random() - 0.5);
+  for (const cand of shuffledRoads.slice(0, 5)) {
+    if (await isLikelyOnLand(cand.lat, cand.lon, pool)) {
+      return { lat: cand.lat, lon: cand.lon };
+    }
+  }
+
+  // Probamos puntos aleatorios comprobando que no haya agua cerca en Overpass
+  let fallbackPt = randomPointAround(centerLat, centerLon, minR, maxR);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const candidate = randomPointAround(centerLat, centerLon, minR, maxR);
+    fallbackPt = candidate;
+    if (await isLikelyOnLand(candidate.lat, candidate.lon, pool)) {
+      return candidate;
+    }
+  }
+  return fallbackPt;
+}
+
+function stepEnemiesPatrol() {
+  if (!Array.isArray(state.chests) || !state.chests.length) return;
+  const maxLeashRadius = Math.max((state.radiusMeters || 650) + 140, 720);
+  let movedAny = false;
+
+  for (const node of state.chests) {
+    if (!node || node.opened) continue;
+    const isEnemy = node.rarity?.kind === "enemy" || Boolean(node.isAmbush);
+    if (!isEnemy) continue;
+
+    const stepMeters = 8 + Math.random() * 10; // ~8 a 18 metros
+    const randomBearing = Math.random() * 360;
+    let nextPt = offsetLatLonMeters(node.lat, node.lon, stepMeters, randomBearing);
+
+    // Mantiene un margen razonable alrededor de tu posición para no perderse lejos
+    const distFromPlayer = distanceMeters(state.lat, state.lon, nextPt.lat, nextPt.lon);
+    if (distFromPlayer > maxLeashRadius) {
+      const bearingBackToPlayer = bearingDegrees(node.lat, node.lon, state.lat, state.lon);
+      nextPt = offsetLatLonMeters(node.lat, node.lon, Math.min(stepMeters, distFromPlayer - maxLeashRadius * 0.8), bearingBackToPlayer);
+    }
+
+    node.lat = nextPt.lat;
+    node.lon = nextPt.lon;
+    movedAny = true;
+  }
+
+  if (movedAny) {
+    renderChests();
+    updateHud();
+  }
 }
 
 function clearPokestopTimer() {
@@ -186,7 +371,7 @@ function getActiveBuffSummaryList() {
     `🌦️ <strong>Clima (${weather.emoji} ${weather.name} · rota cada 15 min):</strong> ${weather.desc} · Botín x${(weather.berryMult || 1).toFixed(2)} · Frutas x${(weather.fruitDropMult || 1).toFixed(2)} · Riesgo x${(weather.penaltyMult || 1).toFixed(2)}`,
     `📏 <strong>Alcance actual:</strong> ${activeRadius} m (base 35 m${weather.bonusRadius ? ` ${weather.bonusRadius > 0 ? "+" : ""}${weather.bonusRadius} m clima` : ""}${state.magnetCharges > 0 ? " +35 m imán" : ""}${hasCrewPerk("nami_log") ? " +4 m Nami" : ""}${relicBonuses.radiusBonus ? ` +${relicBonuses.radiusBonus} m reliquias` : ""}${getTerritoryReachBonus() ? " +22 m en territorio" : ""})`,
     `🏅 <strong>Título (${titleObj.title}):</strong> ${titleObj.perkText} · ${titleObj.desc}`,
-    `👑 <strong>Wanted (${wanted.emoji} ${wanted.title} · Nv.${wanted.level}):</strong> Recompensa ${(wanted.bounty || 0).toLocaleString("es-ES")} · Botín x${(wanted.lootMult || 1).toFixed(2)} · Penalización x${(wanted.penaltyMult || 1).toFixed(2)}`
+    `👑 <strong>Wanted (${wanted.emoji} ${wanted.title} · Nv.${wanted.level}):</strong> Recompensa ${(wanted.bounty || 0).toLocaleString("es-ES")} · Botín x${(wanted.lootMult || 1).toFixed(2)} · Riesgo x${(wanted.penaltyMult || 1).toFixed(2)}`
   ];
 
   if (state.doubleLootCharges > 0) {
@@ -288,23 +473,32 @@ function showMapPointBuffsSheet(lat, lon) {
   `);
 }
 
+// ==========================================
+// 2. GESTIÓN DEL PINCHO / AVISO GPS Y MARCADORES
+// ==========================================
 function updateGpsWarningBanner() {
   const banner = document.getElementById("gpsWarningBanner");
   const textEl = document.getElementById("gpsWarningText");
   if (!banner || !textEl) return;
-  const msg = state.gpsWarningText || "";
+  const msg = String(state.gpsWarningText || "").trim();
   if (msg) {
     textEl.textContent = msg;
     banner.classList.add("show");
     document.body.classList.add("has-gps-warning");
   } else {
+    textEl.textContent = "";
     banner.classList.remove("show");
     document.body.classList.remove("has-gps-warning");
   }
 }
 
 function setGpsWarning(msg = "") {
-  state.gpsWarningText = msg;
+  const nextMsg = String(msg || "").trim();
+  if (state.gpsWarningText === nextMsg) {
+    updateGpsWarningBanner();
+    return;
+  }
+  state.gpsWarningText = nextMsg;
   updateGpsWarningBanner();
 }
 
@@ -366,7 +560,8 @@ function setGpsPointerStyle(styleId) {
 
 function applyPointerVisualStyle() {
   const st = getActivePointerStyle();
-  const el = playerMarker.getElement()?.querySelector(".player-marker");
+  const markerRoot = typeof playerMarker !== "undefined" && playerMarker ? playerMarker.getElement() : null;
+  const el = markerRoot?.querySelector(".player-marker");
   if (el) {
     el.style.setProperty("--pointer-color", st.color);
     el.style.setProperty("--pointer-glow", st.glow);
@@ -409,11 +604,11 @@ function checkEasterEggs(contextEvent = "tick") {
   }
 }
 
-function triggerBusterCall() {
+async function triggerBusterCall() {
   const now = Date.now();
   state.busterCallUntil = now + 4 * 60 * 1000;
   for (let i = 0; i < 2; i++) {
-    const pt = randomPointAround(state.lat, state.lon, 65, 220);
+    const pt = await pickLandPointAround(state.lat, state.lon, 65, 220);
     const enc = pickEncounter("enemy");
     state.chests.unshift({
       id: `buster_${now}_${i}`,
@@ -561,6 +756,7 @@ function playFeedback(type = "ping") {
 
 function showToast(msg) {
   const el = document.getElementById("toast");
+  if (!el) return;
   el.textContent = msg;
   el.classList.add("show");
   clearTimeout(showToast._t);
@@ -579,14 +775,15 @@ const playerIcon = L.divIcon({
   iconSize: [24, 24],
   iconAnchor: [12, 12]
 });
-const playerMarker = L.marker([state.lat, state.lon], { icon: playerIcon }).addTo(map);
+const playerMarker = L.marker([state.lat, state.lon], { icon: playerIcon, interactive: false }).addTo(map);
 
 const openRadiusCircle = L.circle([state.lat, state.lon], {
   radius: getActiveOpenRadius(),
   color: "#38bdf8",
   fillColor: "#38bdf8",
   fillOpacity: 0.1,
-  weight: 1.5
+  weight: 1.5,
+  interactive: false
 }).addTo(map);
 
 const accuracyCircle = L.circle([state.lat, state.lon], {
@@ -595,20 +792,23 @@ const accuracyCircle = L.circle([state.lat, state.lon], {
   fillColor: "#fbbf24",
   fillOpacity: 0.05,
   weight: 1,
-  dashArray: "4 4"
+  dashArray: "4 4",
+  interactive: false
 }).addTo(map);
 
 const targetRouteLine = L.polyline([], {
   color: "#fbbf24",
   weight: 3,
   opacity: 0.78,
-  dashArray: "7 8"
+  dashArray: "7 8",
+  interactive: false
 }).addTo(map);
 
 const dailyRouteLine = L.polyline([], {
   color: "#38bdf8",
   weight: 3,
-  opacity: 0.65
+  opacity: 0.65,
+  interactive: false
 }).addTo(map);
 
 const territoryLayerGroup = L.layerGroup().addTo(map);
@@ -677,7 +877,8 @@ function handleMapLongPress(lat, lon) {
     fillColor: "#38bdf8",
     fillOpacity: 0.14,
     weight: 2,
-    dashArray: "6 5"
+    dashArray: "6 5",
+    interactive: false
   }).addTo(localRadarLayerGroup);
 
   const nearbyTreasures = (state.chests || []).filter(
@@ -839,7 +1040,12 @@ async function ensureSupplyPostsAround(lat, lon) {
     return;
   }
 
-  const osmStops = await fetchShopStopCandidates(lat, lon, 950);
+  let osmStops = [];
+  try {
+    osmStops = await fetchShopStopCandidates(lat, lon, 950);
+  } catch (_) {
+    osmStops = [];
+  }
   const fallbackNames = ["Faro de Avituallamiento", "Muelle de Suministros", "Atalaya del Grand Line", "Puesto de Logística"];
   const toCreate = 3 - nearbyCount;
 
@@ -1195,7 +1401,8 @@ function renderTerritories() {
       fillColor: "#10b981",
       fillOpacity: 0.16,
       weight: 2,
-      dashArray: "5 5"
+      dashArray: "5 5",
+      interactive: false
     })
       .bindTooltip(`🏴‍☠️ ${label} (Nv.${t.level || 1} · ${rad}m · +${t.income || 25} 💰)${distTag}`, { direction: "top" })
       .addTo(territoryLayerGroup);
@@ -1380,8 +1587,8 @@ function maybeRollAmbush(chest) {
   return false;
 }
 
-function spawnChainNextStep(fromLat, fromLon, nextStep, totalSteps, rewardBonus) {
-  const pt = randomPointAround(fromLat, fromLon, 90, 230);
+async function spawnChainNextStep(fromLat, fromLon, nextStep, totalSteps, rewardBonus) {
+  const pt = await pickLandPointAround(fromLat, fromLon, 90, 230);
   const isFinal = nextStep >= totalSteps;
   const enc = isFinal ? pickEncounter("gold") : pickEncounter("enemy");
   const node = {
@@ -1439,7 +1646,7 @@ function startTreasureChain(fromShop = false) {
   state.lastTreasureChainDay = getLocalDayKey();
   const totalSteps = 3;
   const rewardBonus = fromShop ? 140 : 120;
-  spawnChainNextStep(state.lat, state.lon, 1, totalSteps, rewardBonus);
+  await spawnChainNextStep(state.lat, state.lon, 1, totalSteps, rewardBonus);
   const firstNode = state.chests.find(c => c.id === state.activeChain?.chestId);
   if (firstNode) map.panTo([firstNode.lat, firstNode.lon]);
   saveProgress();
@@ -1482,11 +1689,9 @@ async function generateChests(count = 8, appendMode = false) {
   const generated = [];
   const recentlyOpened = state.openedRecord || [];
   for (let i = 0; i < count; i++) {
-    let pt = candidates.length > 0
-      ? candidates[Math.floor(Math.random() * candidates.length)]
-      : randomPointAround(state.lat, state.lon, 75, state.radiusMeters);
+    let pt = await pickLandPointAround(state.lat, state.lon, 75, state.radiusMeters, candidates);
     if (recentlyOpened.some(o => distanceMeters(o.lat, o.lon, pt.lat, pt.lon) < 28)) {
-      pt = randomPointAround(state.lat, state.lon, 95, state.radiusMeters);
+      pt = await pickLandPointAround(state.lat, state.lon, 95, state.radiusMeters, candidates);
     }
     const enc = pickEncounter();
     const label = enc.kind === "enemy"
@@ -1522,8 +1727,8 @@ async function generateChests(count = 8, appendMode = false) {
   }
 }
 
-function spawnGoldChestNearby() {
-  const pt = randomPointAround(state.lat, state.lon, 55, 170);
+async function spawnGoldChestNearby() {
+  const pt = await pickLandPointAround(state.lat, state.lon, 55, 170);
   const enc = pickEncounter("gold");
   const chest = {
     id: `gold_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -1770,7 +1975,7 @@ function finalizeEncounter(chest, won, reasonText = "") {
   let chainMsg = "";
   if (chest.chainMeta) {
     if (!chest.chainMeta.isFinal) {
-      spawnChainNextStep(chest.lat, chest.lon, chest.chainMeta.step + 1, chest.chainMeta.totalSteps, chest.chainMeta.rewardBonus);
+      void spawnChainNextStep(chest.lat, chest.lon, chest.chainMeta.step + 1, chest.chainMeta.totalSteps, chest.chainMeta.rewardBonus);
       chainMsg = ` · Siguiente pista (${chest.chainMeta.step + 1}/${chest.chainMeta.totalSteps})`;
     } else {
       state.chainsCompleted += 1;
@@ -1997,6 +2202,7 @@ function renderChests() {
 
 function renderBuffs() {
   const strip = document.getElementById("buffStrip");
+  if (!strip) return;
   const wanted = getWantedTier();
   const shields = state.inventory.shield || 0;
   const magnets = (state.inventory.magnet || 0) + (state.magnetCharges || 0);
@@ -2027,6 +2233,7 @@ function renderBuffs() {
 
 function updateAccuracyBadge() {
   const badge = document.getElementById("accBadge");
+  if (!badge) return;
   if (!state.hasRealGps || typeof state.accuracy !== "number") {
     badge.textContent = "SIM";
     badge.className = "acc-ok";
@@ -2038,17 +2245,21 @@ function updateAccuracyBadge() {
 }
 
 function updateQuestAlertDot() {
+  const dot = document.getElementById("questDot");
+  if (!dot) return;
   const todayKey = getLocalDayKey();
   const hasClaimable = state.missions.some(m => !m.claimed && m.progress >= m.target);
   const cyc = getSevenDayCycleInfo();
   const todayCycleObj = cyc.days.find(d => d.dayKey === todayKey);
   const dailyReady = Boolean(todayCycleObj && !todayCycleObj.claimed);
-  document.getElementById("questDot").classList.toggle("show", hasClaimable || dailyReady);
+  dot.classList.toggle("show", hasClaimable || dailyReady);
 }
 
 function updateHud() {
-  document.getElementById("berriesCount").textContent = state.berries.toLocaleString("es-ES");
-  document.getElementById("gpsStatus").textContent = state.hasRealGps ? "GPS" : "Prueba";
+  const berriesEl = document.getElementById("berriesCount");
+  if (berriesEl) berriesEl.textContent = state.berries.toLocaleString("es-ES");
+  const gpsStatusEl = document.getElementById("gpsStatus");
+  if (gpsStatusEl) gpsStatusEl.textContent = state.hasRealGps ? "GPS" : "Prueba";
   const titleObj = getEquippedTitleObj();
   const wanted = getWantedTier();
   const wantedHudEl = document.getElementById("wantedHudText");
@@ -2105,11 +2316,14 @@ function updateHud() {
   if (!target) {
     baseArrowDeg = 0;
     currentWobbleAmp = 0;
-    document.getElementById("targetName").textContent = "Sin objetivos activos";
-    document.getElementById("targetDist").textContent = "Pulsa 🎲 para generar más";
-    document.getElementById("compassArrow").style.transform = "rotate(0deg)";
+    const tName = document.getElementById("targetName");
+    const tDist = document.getElementById("targetDist");
+    const cArrow = document.getElementById("compassArrow");
+    if (tName) tName.textContent = "Sin objetivos activos";
+    if (tDist) tDist.textContent = "Pulsa 🎲 para generar más";
+    if (cArrow) cArrow.style.transform = "rotate(0deg)";
     targetRouteLine.setLatLngs([]);
-    banner.classList.remove("show");
+    if (banner) banner.classList.remove("show");
     return;
   }
 
@@ -2127,11 +2341,12 @@ function updateHud() {
   const brg = bearingDegrees(state.lat, state.lon, target.lat, target.lon);
 
   let arrowDeg = brg - 180;
+  const headingEl = document.getElementById("headingModeLabel");
   if (state.compassActive && typeof state.deviceHeading === "number") {
     arrowDeg = ((brg - state.deviceHeading + 360) % 360) - 180;
-    document.getElementById("headingModeLabel").textContent = "Brújula real";
+    if (headingEl) headingEl.textContent = "Brújula real";
   } else {
-    document.getElementById("headingModeLabel").textContent = "Rumbo mapa";
+    if (headingEl) headingEl.textContent = "Rumbo mapa";
   }
   const weatherWobble = activeWeatherStyle.wobbleAmp || 0;
   const sakeWobble = (state.sakeSipCount || 0) >= 3 ? 9 : 0;
@@ -2142,24 +2357,34 @@ function updateHud() {
     : baseArrowDeg;
 
   const sameLabel = target.title.trim().toLowerCase() === target.rarity.name.trim().toLowerCase();
-  document.getElementById("targetName").textContent = sameLabel ? target.title : `${target.title} · ${target.rarity.name}`;
-  document.getElementById("targetDist").textContent = `${Math.round(dist)} m · Rumbo ${Math.round(brg)}°`;
-  document.getElementById("compassArrow").style.transform = `rotate(${liveDeg}deg)`;
+  const tName = document.getElementById("targetName");
+  const tDist = document.getElementById("targetDist");
+  const cArrow = document.getElementById("compassArrow");
+  if (tName) tName.textContent = sameLabel ? target.title : `${target.title} · ${target.rarity.name}`;
+  if (tDist) tDist.textContent = `${Math.round(dist)} m · Rumbo ${Math.round(brg)}°`;
+  if (cArrow) cArrow.style.transform = `rotate(${liveDeg}deg)`;
 
   if (dist <= openRadius) {
     const isEnemy = target.rarity.kind === "enemy";
     const isCursed = target.rarity.id === "cursed";
-    encounterCard.classList.remove("enemy", "cursed");
-    if (isEnemy) encounterCard.classList.add("enemy");
-    else if (isCursed) encounterCard.classList.add("cursed");
+    if (encounterCard) {
+      encounterCard.classList.remove("enemy", "cursed");
+      if (isEnemy) encounterCard.classList.add("enemy");
+      else if (isCursed) encounterCard.classList.add("cursed");
+    }
 
-    document.getElementById("encounterTag").textContent = isEnemy
+    const eTag = document.getElementById("encounterTag");
+    const nLabel = document.getElementById("nearbyChestLabel");
+    const oBtn = document.getElementById("openNearbyBtn");
+    if (eTag) eTag.textContent = isEnemy
       ? "¡COMBATE A LA VISTA!"
       : (isCursed ? "¡PELIGRO Y BOTÍN!" : "¡AL ALCANCE!");
-    document.getElementById("nearbyChestLabel").textContent = `${target.title} (${Math.round(dist)} m)`;
-    document.getElementById("openNearbyBtn").textContent = isEnemy ? "Retar" : "Abrir";
-    document.getElementById("openNearbyBtn").onclick = () => openChest(target.id);
-    banner.classList.add("show");
+    if (nLabel) nLabel.textContent = `${target.title} (${Math.round(dist)} m)`;
+    if (oBtn) {
+      oBtn.textContent = isEnemy ? "Retar" : "Abrir";
+      oBtn.onclick = () => openChest(target.id);
+    }
+    if (banner) banner.classList.add("show");
     if (state.lastNearbyAlertId !== target.id) {
       state.lastNearbyAlertId = target.id;
       playFeedback("ping");
@@ -2170,7 +2395,7 @@ function updateHud() {
       showToast(`🎯 ¡Al alcance de ${target.title}! Pulsa Abrir/Retar o haz clic en el marcador`);
     }
   } else {
-    banner.classList.remove("show");
+    if (banner) banner.classList.remove("show");
     if (state.lastNearbyAlertId === target.id) {
       state.lastNearbyAlertId = null;
     }
@@ -2190,7 +2415,7 @@ setInterval(() => {
 
 setInterval(() => {
   syncDiceVisibility();
-}, 2000);
+}, 1000);
 
 function applyPositionToMap(lat, lon, accMeters = null) {
   playerMarker.setLatLng([lat, lon]);
@@ -2208,6 +2433,10 @@ function applyPositionToMap(lat, lon, accMeters = null) {
 }
 
 function setPosition(lat, lon, real = false, accMeters = null) {
+  if (typeof lat !== "number" || typeof lon !== "number" || Number.isNaN(lat) || Number.isNaN(lon)) {
+    return;
+  }
+
   if (real && typeof accMeters === "number") {
     if (state.bestAccuracy === null || accMeters < state.bestAccuracy) {
       state.bestAccuracy = accMeters;
@@ -2339,22 +2568,86 @@ const modalBackdrop = document.getElementById("modalBackdrop");
 const sheetContent = document.getElementById("sheetContent");
 
 function openSheet(html) {
+  if (!sheetContent || !modalBackdrop) return;
   sheetContent.innerHTML = html;
   modalBackdrop.classList.add("open");
+  syncDockActiveState();
+  syncMapFloatingButtons();
 }
 
 function closeSheet() {
   clearPokestopTimer();
-  modalBackdrop.classList.remove("open");
+  if (modalBackdrop) modalBackdrop.classList.remove("open");
+  if (!currentActiveTab || currentActiveTab === "chests") {
+    currentActiveTab = null;
+  }
+  syncDockActiveState();
+  syncMapFloatingButtons();
 }
 
-modalBackdrop.addEventListener("click", e => {
+modalBackdrop?.addEventListener("click", e => {
   if (e.target === modalBackdrop) cancelMinigame();
 });
 
 document.getElementById("wantedChip")?.addEventListener("click", () => {
   showWantedAndProfileSheet();
 });
+
+// ==========================================
+// 3. PANEL Y ESTADÍSTICAS DEL JUGADOR
+// ==========================================
+function buildPlayerStatsBlockHtml() {
+  const ownedCrew = (state.collectedCrew || []).length;
+  const ownedFruits = (state.devilFruits || []).length;
+  const ownedRelics = (state.relics || []).length;
+  const ownedTerr = (state.territories || []).length;
+  const unlockedTitles = UNIFIED_TITLES_AND_ACHIEVEMENTS.filter(t => t.check(state)).length;
+  const bestAccTxt = typeof state.bestAccuracy === "number" ? `±${Math.round(state.bestAccuracy)} m` : "—";
+  const currAccTxt = state.hasRealGps && typeof state.accuracy === "number" ? `±${Math.round(state.accuracy)} m` : "SIM";
+
+  return `
+    <details class="accordion-box" open>
+      <summary>📊 Estadísticas de capitán</summary>
+      <div class="accordion-body">
+        <div class="card-row">
+          <div>
+            <div class="card-title">🪙 Berries actuales / Mayor botín</div>
+            <div class="card-sub">Saldo: <strong>${Number(state.berries || 0).toLocaleString("es-ES")} 💰</strong> · Récord en 1 encuentro: <strong>${Number(state.bestSingleLoot || 0).toLocaleString("es-ES")} 💰</strong></div>
+          </div>
+          <span class="badge badge-gold">Récord</span>
+        </div>
+        <div class="card-row">
+          <div>
+            <div class="card-title">⚔️ Encuentros ganados / Enemigos / Emboscadas</div>
+            <div class="card-sub">Ganados: <strong>${state.openedCount || 0}</strong> · Enemigos: <strong>${state.enemiesWonCount || 0}</strong> · Emboscadas: <strong>${state.ambushesWonCount || 0}</strong> · Buster Call: <strong>${state.busterCallWonCount || 0}</strong></div>
+          </div>
+          <span class="badge badge-silver">${state.openedCount || 0}</span>
+        </div>
+        <div class="card-row">
+          <div>
+            <div class="card-title">🔥 Racha actual / Récord / Racha diaria</div>
+            <div class="card-sub">Actual: <strong>${state.streakCount || 0}</strong> · Mejor racha: <strong>${state.bestStreak || 0}</strong> · Días seguidos: <strong>${state.dailyStreak || 0}d</strong> · Cadenas: <strong>${state.chainsCompleted || 0}</strong></div>
+          </div>
+          <span class="badge badge-gold">🔥 ${state.bestStreak || 0}</span>
+        </div>
+        <div class="card-row">
+          <div>
+            <div class="card-title">🏴‍☠️ Territorios / Tripulación / Frutas / Reliquias / Títulos</div>
+            <div class="card-sub">Zonas: <strong>${ownedTerr}/${MAX_TERRITORIES}</strong> · Tripulación: <strong>${ownedCrew}/${CREW_DEX_POOL.length}</strong> · Frutas: <strong>${ownedFruits}/${DEVIL_FRUIT_CATALOG.length}</strong> · Reliquias: <strong>${ownedRelics}/${RELIC_CATALOG.length}</strong> · Títulos: <strong>${unlockedTitles}/${UNIFIED_TITLES_AND_ACHIEVEMENTS.length}</strong></div>
+          </div>
+          <span class="badge badge-silver">Álbum</span>
+        </div>
+        <div class="card-row">
+          <div>
+            <div class="card-title">📡 Precisión GPS actual / Mejor registrada</div>
+            <div class="card-sub">Actual: <strong>${currAccTxt}</strong> · Mejor precisión: <strong>${bestAccTxt}</strong> · Encargos flash: <strong>${state.flashBountyDoneCount || 0}</strong></div>
+          </div>
+          <span class="badge badge-wood">GPS</span>
+        </div>
+      </div>
+    </details>
+  `;
+}
 
 function renderMissionsSheet() {
   syncDailyTracker();
@@ -2434,9 +2727,11 @@ function renderMissionsSheet() {
 
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin: 0;">Misiones</h3>
+      <h3 style="margin: 0;">Misiones y Estadísticas</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
     </div>
+
+    ${buildPlayerStatsBlockHtml()}
 
     <details class="accordion-box" ${dailyReady ? "open" : ""}>
       <summary>📅 Recompensa Diaria · Ciclo 7 Días (Día ${cyc.dayIndexInCycle + 1}/7 · Racha ${state.dailyStreak}d)</summary>
@@ -3042,16 +3337,13 @@ window.selectRadarTarget = selectRadarTarget;
 window.selectRadarStop = selectRadarStop;
 
 function setActiveTab(tab) {
-  document.querySelectorAll(".dock-btn").forEach(btn => {
-    btn.classList.toggle("active", btn.dataset.tab === tab);
-  });
-  const centerBtn = document.getElementById("centerBtn");
-  const hideFabs = tab === "quests" || tab === "bag" || tab === "shop" || tab === "config";
-  if (centerBtn) centerBtn.classList.toggle("is-hidden", hideFabs);
-  syncDiceVisibility();
+  currentActiveTab = tab || null;
+  syncDockActiveState();
 
   if (tab === "chests") {
     closeSheet();
+    currentActiveTab = "chests";
+    syncDockActiveState();
     openClassicRadarModal();
   } else if (tab === "quests") {
     renderMissionsSheet();
@@ -3062,35 +3354,36 @@ function setActiveTab(tab) {
   } else if (tab === "config") {
     renderConfigSheet();
   }
+  syncMapFloatingButtons();
 }
 
 document.querySelectorAll(".dock-btn").forEach(btn => {
   btn.addEventListener("click", () => setActiveTab(btn.dataset.tab));
 });
 
-document.getElementById("centerBtn").addEventListener("click", () => {
+document.getElementById("centerBtn")?.addEventListener("click", () => {
   map.setView([state.lat, state.lon], 16);
   enableDeviceCompass();
   showToast("Centrado en tu posición");
 });
 
-document.getElementById("respawnBtn").addEventListener("click", () => {
+document.getElementById("respawnBtn")?.addEventListener("click", () => {
   const now = Date.now();
   const rem = getDiceRemainingMs(now);
   if (rem > 0) {
     syncDiceVisibility(now);
-    showToast(`🎲 Dado disponible cada 30 min · Espera ${formatRemainingMs(rem)}`);
+    showToast(`🎲 Dado en enfriamiento · Espera ${formatRemainingMs(rem)}`);
     return;
   }
   state.lastDiceRollAt = now;
   syncDiceVisibility(now);
   saveProgress();
   generateChests(8, false);
-  maybeTriggerRandomBusterCall();
+  void maybeTriggerRandomBusterCall();
   triggerDenDenMushiFlash();
 });
 
-document.getElementById("logposeBar").addEventListener("click", () => {
+document.getElementById("logposeBar")?.addEventListener("click", () => {
   compassTapCount += 1;
   if (compassTapCount >= 7) {
     compassTapCount = 0;
@@ -3123,6 +3416,11 @@ setInterval(() => {
     }
   }
 }, AUTO_SPAWN_INTERVAL_MS);
+
+
+setInterval(() => {
+  stepEnemiesPatrol();
+}, ENEMY_PATROL_INTERVAL_MS);
 
 loadSave();
 applyPointerVisualStyle();
