@@ -9,7 +9,6 @@ import {
   MAX_MEMORY_BASE,
   MAX_TERRITORIES,
   RELIC_CATALOG,
-  SEA_WEATHER_EVENTS,
   SHOP_ITEMS,
   STORAGE_KEY,
   UNIFIED_TITLES_AND_ACHIEVEMENTS,
@@ -530,9 +529,6 @@ export function renderConfigSheet() {
   const filterOptions = Object.entries(MAP_NODE_FILTERS)
     .map(([k, v]) => `<option value="${escapeHtml(k)}" ${state.nodeFilter === k ? "selected" : ""}>${escapeHtml(v)}</option>`)
     .join("");
-  const weatherOptions = SEA_WEATHER_EVENTS
-    .map(w => `<option value="${escapeHtml(w.id)}" ${state.weatherId === w.id ? "selected" : ""}>${escapeHtml(w.emoji)} ${escapeHtml(w.name)}</option>`)
-    .join("");
   const curWeather = getCurrentWeatherObj();
 
   const pointerCardsHtml = GPS_POINTER_STYLES.map(ps => {
@@ -582,9 +578,8 @@ export function renderConfigSheet() {
     <div class="card-row" style="border-color:rgba(125,211,252,0.35);background:rgba(15,23,42,0.75);">
       <div>
         <div class="card-title">🌦️ Clima marítimo actual: ${escapeHtml(curWeather.emoji)} ${escapeHtml(curWeather.name)}</div>
-        <div class="card-sub">${escapeHtml(curWeather.desc)} · Cambia automáticamente cada 15 min si tienes clima automático activado.</div>
+        <div class="card-sub">${escapeHtml(curWeather.desc)} · Rota automáticamente cada 15 min.</div>
       </div>
-      <button class="btn-secondary" onclick="cycleSeaWeatherNow()">Cambiar clima</button>
     </div>
 
     <div class="cfg-grid">
@@ -595,10 +590,6 @@ export function renderConfigSheet() {
       <div class="cfg-item">
         <label for="cfgNodeFilter">Filtro en el mapa</label>
         <select id="cfgNodeFilter">${filterOptions}</select>
-      </div>
-      <div class="cfg-item">
-        <label for="cfgWeather">Clima del mar</label>
-        <select id="cfgWeather">${weatherOptions}</select>
       </div>
       <div class="cfg-item">
         <label for="cfgRadius">Radio de generación (m)</label>
@@ -651,11 +642,8 @@ export function renderConfigSheet() {
         </select>
       </div>
       <div class="cfg-item">
-        <label for="cfgAutoWeather">Clima automático (15 min)</label>
-        <select id="cfgAutoWeather">
-          <option value="1" ${state.autoWeather ? "selected" : ""}>Activado</option>
-          <option value="0" ${!state.autoWeather ? "selected" : ""}>Desactivado</option>
-        </select>
+        <label>Rotación del clima</label>
+        <div class="card-sub" style="margin-top:2px;">Automática cada 15 min</div>
       </div>
       <div class="cfg-item">
         <label for="cfgSound">Sonido y vibración</label>
@@ -694,7 +682,6 @@ export function renderConfigSheet() {
       <button class="btn-secondary" onclick="importSaveJson()">Importar JSON</button>
       <button class="btn-danger" onclick="resetProgress()">Reiniciar partida</button>
     </div>
-    <textarea id="saveTransferBox" class="io-box" placeholder="Aquí aparece tu partida exportada o pega un JSON para importar..."></textarea>
   `);
 }
 
@@ -792,11 +779,6 @@ function saveConfigFromSheet() {
   const prevRadius = state.radiusMeters;
   state.logPoseMode = document.getElementById("cfgLogPose").value;
   state.nodeFilter = document.getElementById("cfgNodeFilter").value;
-  const nextWeather = document.getElementById("cfgWeather").value;
-  if (nextWeather !== state.weatherId) {
-    state.weatherId = nextWeather;
-    state.lastWeatherChangeAt = Date.now();
-  }
   state.radiusMeters = Math.max(200, Math.min(2500, Number(document.getElementById("cfgRadius").value) || 650));
   state.maxPoorAccuracyMeters = Math.max(20, Math.min(300, Number(document.getElementById("cfgPoorAcc").value) || 75));
   state.snapToOsm = document.getElementById("cfgSnapOsm").value === "1";
@@ -805,7 +787,8 @@ function saveConfigFromSheet() {
   state.followCamera = document.getElementById("cfgFollow").value === "1";
   state.showDailyRoute = document.getElementById("cfgDailyRoute").value === "1";
   state.autoRespawn = document.getElementById("cfgAutoRespawn").value === "1";
-  state.autoWeather = document.getElementById("cfgAutoWeather").value === "1";
+  state.autoWeather = true;
+  rotateSeaWeatherIfNeeded(Date.now(), false);
   state.soundFeedback = document.getElementById("cfgSound").value === "1";
 
   openRadiusCircle.setRadius(getActiveOpenRadius());
@@ -821,35 +804,55 @@ function saveConfigFromSheet() {
 }
 
 function exportSaveJson() {
-  const box = document.getElementById("saveTransferBox");
-  if (!box) return;
-  box.value = JSON.stringify(exportSaveData(), null, 2);
-  box.focus();
-  box.select();
-  showToast("Partida exportada en el cuadro de texto");
+  try {
+    const payload = JSON.stringify(exportSaveData(), null, 2);
+    const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const stamp = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `grand-line-go-partida-${stamp}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast("Archivo JSON de partida descargado");
+  } catch (_) {
+    showToast("No se pudo exportar el archivo JSON");
+  }
 }
 
 function importSaveJson() {
-  const box = document.getElementById("saveTransferBox");
-  if (!box) return;
-  try {
-    const parsed = JSON.parse(box.value.trim());
-    if (!applyLoadedSave(parsed)) {
-      showToast("JSON de partida no válido");
-      return;
-    }
-    saveProgress();
-    renderChests();
-    renderTerritories();
-    renderMemories();
-    renderSupplyPosts();
-    renderDailyRoute();
-    applyPointerVisualStyle();
-    updateHud();
-    showToast("Partida importada correctamente");
-  } catch (_) {
-    showToast("No se pudo leer el JSON (revisa el formato)");
+  const fileInput = document.getElementById("importJsonFileInput");
+  if (!fileInput) {
+    showToast("No se encontró el selector de archivos");
+    return;
   }
+  fileInput.value = "";
+  fileInput.onchange = async (ev) => {
+    const file = ev?.target?.files?.[0];
+    if (!file) return;
+    try {
+      const rawText = await file.text();
+      const parsed = JSON.parse(rawText.trim());
+      if (!applyLoadedSave(parsed)) {
+        showToast("Archivo de partida no válido");
+        return;
+      }
+      saveProgress();
+      renderChests();
+      renderTerritories();
+      renderMemories();
+      renderSupplyPosts();
+      renderDailyRoute();
+      applyPointerVisualStyle();
+      updateHud();
+      showToast("Partida importada desde archivo");
+    } catch (_) {
+      showToast("No se pudo leer el archivo JSON");
+    }
+  };
+  fileInput.click();
 }
 
 function resetProgress() {
