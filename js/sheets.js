@@ -263,7 +263,7 @@ export function renderMissionsSheet() {
   `);
 }
 
-function renderInventorySheet() {
+export function renderInventorySheet() {
   syncDailyTracker();
   const today = getLocalDayKey();
   const invEntries = Object.entries(ITEM_CATALOG).map(([id, meta]) => {
@@ -480,7 +480,7 @@ function renderInventorySheet() {
   `);
 }
 
-function renderShopSheet(activeCategory = "all") {
+export function renderShopSheet(activeCategory = "all") {
   const categories = [
     { id: "all", label: "Todo" },
     { id: "consumable", label: "Objetos y Bufos" },
@@ -522,7 +522,7 @@ function renderShopSheet(activeCategory = "all") {
   `);
 }
 
-function renderConfigSheet() {
+export function renderConfigSheet() {
   const poseOptions = Object.entries(LOGPOSE_MODES)
     .map(([k, v]) => `<option value="${escapeHtml(k)}" ${state.logPoseMode === k ? "selected" : ""}>${escapeHtml(v)}</option>`)
     .join("");
