@@ -68,6 +68,11 @@ export function setCurrentActiveTab(tab) {
   currentActiveTab = tab || null;
 }
 
+export function syncDockActiveState(tabId = currentActiveTab) {
+  currentActiveTab = tabId || null;
+  onSyncDockActiveState(currentActiveTab);
+}
+
 export function showToast(msg) {
   const el = document.getElementById("toast");
   if (!el) return;
