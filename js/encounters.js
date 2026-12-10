@@ -129,7 +129,7 @@ export function clearPokestopTimer() {
   }
 }
 
-export function cancelMinigame(skipCloseSheet = false) {
+export function cancelMinigame(skipCloseSheet = false, notifyCancel = true) {
   clearActiveMinigame();
   clearPokestopTimer();
   state.allInStake = 0;
@@ -141,7 +141,9 @@ export function cancelMinigame(skipCloseSheet = false) {
       isClosingSheetInternally = false;
     }
   }
-  showToast("Encuentro aplazado (sigue en el mapa)");
+  if (notifyCancel) {
+    showToast("Encuentro aplazado (sigue en el mapa)");
+  }
 }
 
 // ==========================================
@@ -1437,7 +1439,7 @@ export function togglePinMemory(idx) {
 }
 
 registerUiCoreHooks({
-  onBeforeCancelMinigame: () => cancelMinigame(true)
+  onBeforeCancelMinigame: () => cancelMinigame(true, false)
 });
 
 registerMapUiHooks({

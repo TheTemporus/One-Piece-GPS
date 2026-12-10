@@ -17,6 +17,7 @@ import {
   exportSaveData,
   getActiveOpenRadius,
   getActivePointerStyle,
+  getDevilFruitBonuses,
   getEndgameProgress,
   getLocalDayKey,
   getRelicBonuses,
@@ -310,7 +311,7 @@ export function renderInventorySheet() {
               </div>
             </div>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-              <input data-terr-input="${escapedName ? escapeHtml(String(t.id || "")) : ""}" type="text" value="${escapedName}" placeholder="Nombre personalizado..." style="flex:1;min-width:140px;padding:6px 9px;border-radius:8px;border:1px solid rgba(255,255,255,0.16);background:rgba(15,23,42,0.85);color:#f8fafc;font-size:12px;" />
+              <input data-terr-input="${escapeHtml(String(t.id || ""))}" type="text" value="${escapedName}" placeholder="Nombre personalizado..." style="flex:1;min-width:140px;padding:6px 9px;border-radius:8px;border:1px solid rgba(255,255,255,0.16);background:rgba(15,23,42,0.85);color:#f8fafc;font-size:12px;" />
               <button class="btn-secondary" onclick="renameTerritory('${safeId}')">💾 Guardar</button>
               <button class="btn-secondary" ${state.berries < upgCost ? "disabled" : ""} onclick="upgradeTerritory('${safeId}')">⬆️ Mejorar (${upgCost}💰)</button>
               <button class="btn-secondary" ${state.berries < 25 ? "disabled" : ""} onclick="investInTerritoryTribute('${safeId}')">📈 Reinvertir 25💰</button>
@@ -870,7 +871,10 @@ window.claimSevenDayReward = claimSevenDayReward;
 window.startTreasureChain = startTreasureChain;
 window.useInventoryItem = useInventoryItem;
 window.buyShopEntry = buyShopEntry;
+window.renderMissionsSheet = renderMissionsSheet;
+window.renderInventorySheet = renderInventorySheet;
 window.renderShopSheet = renderShopSheet;
+window.renderConfigSheet = renderConfigSheet;
 window.saveConfigFromSheet = saveConfigFromSheet;
 window.exportSaveJson = exportSaveJson;
 window.importSaveJson = importSaveJson;

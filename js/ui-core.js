@@ -2,6 +2,7 @@ import {
   CREW_DEX_POOL,
   DEVIL_FRUIT_CATALOG,
   SEA_WEATHER_EVENTS,
+  WANTED_TIERS,
   getActiveOpenRadius,
   getDevilFruitBonuses,
   getEquippedTitleObj,
