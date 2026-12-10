@@ -32,6 +32,78 @@ html, body {
   z-index: 1;
 }
 
+.sea-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease, box-shadow 0.35s ease, background 0.35s ease;
+}
+
+.weather-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease, background 0.35s ease;
+}
+
+body.weather-storm .sea-vignette {
+  opacity: 1;
+  box-shadow: inset 0 0 85px rgba(248, 113, 113, 0.22);
+}
+body.weather-storm .weather-overlay {
+  opacity: 1;
+  background: radial-gradient(circle at 50% 18%, rgba(56, 189, 248, 0.12), rgba(15, 23, 42, 0.16) 70%);
+}
+
+body.weather-gold_rush .sea-vignette {
+  opacity: 1;
+  box-shadow: inset 0 0 80px rgba(251, 191, 36, 0.22);
+}
+body.weather-gold_rush .weather-overlay {
+  opacity: 1;
+  background: radial-gradient(circle at 50% 30%, rgba(251, 191, 36, 0.10), transparent 72%);
+}
+
+body.weather-tail_wind .sea-vignette {
+  opacity: 1;
+  box-shadow: inset 0 0 75px rgba(52, 211, 153, 0.18);
+}
+body.weather-tail_wind .weather-overlay {
+  opacity: 1;
+  background: linear-gradient(180deg, rgba(52, 211, 153, 0.08), transparent 65%);
+}
+
+body.weather-florian_fog .sea-vignette {
+  opacity: 1;
+  box-shadow: inset 0 0 110px rgba(203, 213, 225, 0.28);
+}
+body.weather-florian_fog .weather-overlay {
+  opacity: 1;
+  background: radial-gradient(circle at 50% 50%, rgba(226, 232, 240, 0.08), rgba(148, 163, 184, 0.20) 85%);
+}
+
+body.weather-volcanic_sea .sea-vignette {
+  opacity: 1;
+  box-shadow: inset 0 0 90px rgba(251, 113, 133, 0.26);
+}
+body.weather-volcanic_sea .weather-overlay {
+  opacity: 1;
+  background: radial-gradient(circle at 50% 75%, rgba(251, 113, 133, 0.11), transparent 75%);
+}
+
+body.weather-calm_belt .sea-vignette {
+  opacity: 1;
+  box-shadow: inset 0 0 75px rgba(45, 212, 191, 0.18);
+}
+body.weather-calm_belt .weather-overlay {
+  opacity: 1;
+  background: radial-gradient(circle at 50% 50%, rgba(45, 212, 191, 0.07), transparent 75%);
+}
+
 .hud-top {
   position: fixed;
   top: max(8px, env(safe-area-inset-top));
@@ -53,6 +125,7 @@ html, body {
 
 .hud-pill {
   align-self: flex-start;
+  max-width: 100%;
   background: var(--bg-card);
   backdrop-filter: blur(12px);
   border: 1px solid var(--border-glass);
@@ -60,7 +133,7 @@ html, body {
   padding: 5px 12px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   font-size: 12.5px;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
 }
@@ -69,6 +142,24 @@ html, body {
   display: flex;
   align-items: center;
   gap: 5px;
+}
+
+.wanted-chip {
+  cursor: pointer;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fde68a;
+  max-width: 175px;
+}
+
+#wantedHudText {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .acc-ok {
@@ -119,7 +210,7 @@ html, body {
   display: inline-block;
   font-size: 14px;
   color: var(--gold);
-  transition: transform 0.18s ease;
+  will-change: transform;
 }
 
 .logpose-info {
@@ -163,6 +254,7 @@ html, body {
   border-radius: 999px;
   line-height: 1.25;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
 }
 
 .buff-tag.gold-tag {
