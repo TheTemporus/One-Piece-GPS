@@ -937,7 +937,6 @@ function claimMission(missionId) {
 
 function finalizeEncounter(chest, won, reasonText = "") {
   if (!chest || chest.opened) return;
-  closeSheet();
   syncDailyTracker();
   const isEnemy = chest.rarity.kind === "enemy" || Boolean(chest.isAmbush);
   const wanted = getWantedTier();
@@ -1373,7 +1372,29 @@ function updateQuestAlertDot() {
   document.getElementById("questDot").classList.toggle("show", hasClaimable || dailyReady);
 }
 
+
+function applyOnePieceMapTheme() {
+  const weatherId = state.weatherId || "calm";
+  document.body.classList.remove("weather-calm", "weather-storm", "weather-gold_rush");
+  document.body.classList.add(`weather-${weatherId}`);
+
+  const wOverlay = document.getElementById("weatherOverlay");
+  if (wOverlay) {
+    wOverlay.className = "weather-overlay";
+    if (weatherId === "storm") wOverlay.classList.add("is-storm");
+    else if (weatherId === "gold_rush") wOverlay.classList.add("is-gold_rush");
+  }
+
+  const wantedEl = document.getElementById("wantedHudText");
+  if (wantedEl) {
+    const eqTitle = getEquippedTitleObj()?.title;
+    const wanted = getWantedTier();
+    wantedEl.textContent = eqTitle ? `${eqTitle}` : `${wanted.title}`;
+  }
+}
+
 function updateHud() {
+  applyOnePieceMapTheme();
   document.getElementById("berriesCount").textContent = state.berries.toLocaleString("es-ES");
   document.getElementById("gpsStatus").textContent = state.hasRealGps ? "GPS" : "Prueba";
   updateAccuracyBadge();
@@ -1439,9 +1460,9 @@ function updateHud() {
   const dist = distanceMeters(state.lat, state.lon, target.lat, target.lon);
   const brg = bearingDegrees(state.lat, state.lon, target.lat, target.lon);
 
-  let arrowDeg = brg - 180;
+  let arrowDeg = brg - 90;
   if (state.compassActive && typeof state.deviceHeading === "number") {
-    arrowDeg = ((brg - state.deviceHeading + 360) % 360) - 180;
+    arrowDeg = ((brg - state.deviceHeading + 360) % 360) - 90;
     document.getElementById("headingModeLabel").textContent = "Brújula real";
   } else {
     document.getElementById("headingModeLabel").textContent = "Rumbo mapa";
