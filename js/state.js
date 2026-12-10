@@ -1,4 +1,4 @@
-export const STORAGE_KEY = "grand_line_go_save_v13";
+export const STORAGE_KEY = "grand_line_go_save_v14";
 export const POI_CACHE_KEY = "grand_line_go_poi_cache_v1";
 export const BASE_RADIUS_METERS = 35;
 export const AUTO_SPAWN_INTERVAL_MS = 5 * 60 * 1000;
@@ -7,10 +7,8 @@ export const MAX_MEMORY_BASE = 250;
 export const MAX_TERRITORIES = 500;
 export const POI_MATCH_METERS = 180;
 export const SUPPLY_COOLDOWN_MS = 15 * 60 * 1000;
-export const WEATHER_ROTATION_MS = 30 * 60 * 1000;
-export const MANUAL_WEATHER_COOLDOWN_MS = 60 * 60 * 1000;
-export const DICE_COOLDOWN_MS = 45 * 1000;
-export const DICE_FORCE_COST = 60;
+export const WEATHER_ROTATION_MS = 15 * 60 * 1000;
+export const DICE_COOLDOWN_MS = 30 * 60 * 1000;
 export const AMBUSH_COOLDOWN_MS = 3 * 60 * 1000;
 
 export const LOGPOSE_MODES = {
@@ -122,11 +120,11 @@ export const SEA_WEATHER_EVENTS = [
 ];
 
 export const WANTED_TIERS = [
-  { minScore: 0, title: "Novato del East Blue", bounty: 15000000, lootMult: 1.0, diffBonus: 0, emoji: "🌊" },
-  { minScore: 3, title: "Corsario de la Ruta", bounty: 45000000, lootMult: 1.08, diffBonus: 1, emoji: "🏴‍☠️" },
-  { minScore: 7, title: "Amenaza de la Marina", bounty: 120000000, lootMult: 1.18, diffBonus: 2, emoji: "⚔️" },
-  { minScore: 12, title: "Supernova del Grand Line", bounty: 320000000, lootMult: 1.28, diffBonus: 3, emoji: "🔥" },
-  { minScore: 20, title: "Emperador en Solitario", bounty: 850000000, lootMult: 1.42, diffBonus: 4, emoji: "👑" }
+  { level: 0, minScore: 0, title: "Novato del East Blue", bounty: 15000000, lootMult: 1.0, diffBonus: 0, penaltyMult: 1.0, emoji: "🌊" },
+  { level: 1, minScore: 3, title: "Corsario de la Ruta", bounty: 45000000, lootMult: 1.12, diffBonus: 1, penaltyMult: 1.15, emoji: "🏴‍☠️" },
+  { level: 2, minScore: 7, title: "Amenaza de la Marina", bounty: 120000000, lootMult: 1.24, diffBonus: 2, penaltyMult: 1.32, emoji: "⚔️" },
+  { level: 3, minScore: 12, title: "Supernova del Grand Line", bounty: 320000000, lootMult: 1.38, diffBonus: 3, penaltyMult: 1.52, emoji: "🔥" },
+  { level: 4, minScore: 20, title: "Emperador en Solitario", bounty: 850000000, lootMult: 1.55, diffBonus: 4, penaltyMult: 1.75, emoji: "👑" }
 ];
 
 export const CREW_DEX_POOL = [
@@ -149,7 +147,7 @@ export const ENDGAME_GOALS = [
     desc: "Alcanza 20 puntos de Wanted (Emperador en Solitario)",
     metric: "wantedScore",
     target: 20,
-    rewardBerries: 1500
+    rewardBerries: 320
   },
   {
     id: "eg_compendio",
@@ -157,7 +155,7 @@ export const ENDGAME_GOALS = [
     desc: "Captura los 10 emblemas del Compendio",
     metric: "crewCount",
     target: CREW_DEX_POOL.length,
-    rewardBerries: 1800
+    rewardBerries: 380
   },
   {
     id: "eg_imperio",
@@ -165,7 +163,7 @@ export const ENDGAME_GOALS = [
     desc: "Conquista 8 territorios en tu travesía",
     metric: "territoriesCount",
     target: 8,
-    rewardBerries: 1600
+    rewardBerries: 340
   },
   {
     id: "eg_cadenas",
@@ -173,7 +171,7 @@ export const ENDGAME_GOALS = [
     desc: "Completa 5 búsquedas del tesoro en cadena",
     metric: "chainsCompleted",
     target: 5,
-    rewardBerries: 2000
+    rewardBerries: 420
   },
   {
     id: "eg_fortuna",
@@ -181,7 +179,7 @@ export const ENDGAME_GOALS = [
     desc: "Acumula 5.000 Berries en tu caja",
     metric: "berries",
     target: 5000,
-    rewardBerries: 2500
+    rewardBerries: 500
   }
 ];
 
@@ -200,18 +198,25 @@ export const ITEM_CATALOG = {
     desc: "Aumenta +35 m el radio de alcance durante 3 encuentros.",
     usable: true
   },
-  compass: {
-    id: "compass",
-    name: "Brújula del Nuevo Mundo",
-    emoji: "🧭",
-    desc: "Apunta el Log Pose directo al encuentro más valioso o de cadena.",
-    usable: true
-  },
   rum: {
     id: "rum",
     name: "Barril de Sake de Binks",
     emoji: "🍶",
     desc: "Duplica (x2) los Berries de los próximos 2 encuentros.",
+    usable: true
+  },
+  local_radar: {
+    id: "local_radar",
+    name: "Radar Local de Caleta",
+    emoji: "📡",
+    desc: "Bufo caro: mantén pulsado un punto del mapa (radio de 95 m) y recoge tesoros dentro de ese radio.",
+    usable: true
+  },
+  frenzy_lure: {
+    id: "frenzy_lure",
+    name: "Cebo de Marea Salvaje",
+    emoji: "🍖",
+    desc: "Bufo caro: invoca +4 encuentros extra y sube +20% el botín en los próximos 2 combates/cofres.",
     usable: true
   }
 };
@@ -238,16 +243,6 @@ export const SHOP_ITEMS = [
     itemId: "magnet"
   },
   {
-    id: "buy_compass",
-    name: "Brújula del Nuevo Mundo",
-    emoji: "🧭",
-    category: "consumable",
-    price: 200,
-    desc: "Fija el Log Pose en el mejor objetivo disponible.",
-    type: "item",
-    itemId: "compass"
-  },
-  {
     id: "buy_rum",
     name: "Barril de Sake de Binks",
     emoji: "🍶",
@@ -258,6 +253,26 @@ export const SHOP_ITEMS = [
     itemId: "rum"
   },
   {
+    id: "buy_local_radar",
+    name: "Radar Local de Caleta (Bufo)",
+    emoji: "📡",
+    category: "consumable",
+    price: 950,
+    desc: "Bufo original y caro: mantén pulsado un punto del mapa (95 m) y recoge tesoros cercanos.",
+    type: "item",
+    itemId: "local_radar"
+  },
+  {
+    id: "buy_frenzy_lure",
+    name: "Cebo de Marea Salvaje (Bufo)",
+    emoji: "🍖",
+    category: "consumable",
+    price: 1100,
+    desc: "Bufo original y caro: +4 encuentros y +20% Berries en 2 victorias.",
+    type: "item",
+    itemId: "frenzy_lure"
+  },
+  {
     id: "spawn_gold",
     name: "Llamada de Cofre de Oro",
     emoji: "👑",
@@ -265,15 +280,6 @@ export const SHOP_ITEMS = [
     price: 500,
     desc: "Hace aparecer un Cofre de Oro cerca de tu posición.",
     type: "gold_chest"
-  },
-  {
-    id: "start_chain_deal",
-    name: "Carta de Navegación (Cadena)",
-    emoji: "🗺️",
-    category: "route",
-    price: 360,
-    desc: "Inicia una búsqueda del tesoro encadenada de 3 pasos.",
-    type: "chain_start"
   },
   {
     id: "reset_post_cd",
@@ -299,7 +305,7 @@ export const SHOP_ITEMS = [
     emoji: "🎁",
     category: "upgrade",
     price: 650,
-    desc: "Busca un emblema del Compendio o da +350 Berries si ya los tienes todos.",
+    desc: "Busca un emblema del Compendio o da +120 Berries si ya los tienes todos.",
     type: "crew_box"
   }
 ];
@@ -308,7 +314,15 @@ export const ENEMY_TEMPLATES = [
   { name: "Buggy el Payaso", emoji: "🤡", mult: 3.2, penalty: 85 },
   { name: "Patrulla de la Marina", emoji: "⚓", mult: 3.8, penalty: 100 },
   { name: "Banda de Arlong", emoji: "🦈", mult: 4.6, penalty: 125 },
-  { name: "Cazarrecompensas Baroque", emoji: "🕶️", mult: 5.2, penalty: 140 }
+  { name: "Cazarrecompensas Baroque", emoji: "🕶️", mult: 5.2, penalty: 140 },
+  { name: "Piratas de Krieg", emoji: "🛡️", mult: 4.1, penalty: 110 },
+  { name: "Banda de Bellamy", emoji: "💫", mult: 4.4, penalty: 118 },
+  { name: "Familia Franky", emoji: "🔧", mult: 4.8, penalty: 130 },
+  { name: "Piratas de Thriller Bark", emoji: "👻", mult: 5.5, penalty: 148 },
+  { name: "Piratas de Kid", emoji: "🧲", mult: 5.8, penalty: 156 },
+  { name: "Piratas de Heart", emoji: "🩺", mult: 5.4, penalty: 145 },
+  { name: "Piratas de Kuja", emoji: "🐍", mult: 5.7, penalty: 152 },
+  { name: "Banda de Kurohige", emoji: "🌑", mult: 6.4, penalty: 175 }
 ];
 
 export const RELIC_CATALOG = [
@@ -416,6 +430,15 @@ export const UNIFIED_TITLES_AND_ACHIEVEMENTS = [
   }
 ];
 
+export const DAILY_MISSION_TEMPLATES = [
+  { id: "m_open_3", title: "Saqueador de Rutas", desc: "Completa 3 encuentros hoy", target: 3, rewardBerries: 85, metric: "openedCount" },
+  { id: "m_enemy_2", title: "Cazapiratas y Marinos", desc: "Gana 2 combates contra enemigos hoy", target: 2, rewardBerries: 110, metric: "enemiesWonCount" },
+  { id: "m_gold_1", title: "Fiebre del Oro", desc: "Abre 1 Cofre de Oro o Maldito hoy", target: 1, rewardBerries: 120, metric: "goldOpenedCount" },
+  { id: "m_streak_3", title: "Racha Sin Miedo", desc: "Alcanza una racha de 3 victorias hoy", target: 3, rewardBerries: 95, metric: "streakCount" },
+  { id: "m_terr_1", title: "Bandera en la Costa", desc: "Conquista o refuerza 1 territorio hoy", target: 1, rewardBerries: 90, metric: "territoriesClaimedToday" },
+  { id: "m_post_2", title: "Avituallamiento en Faro", desc: "Gira 2 paradas de suministro hoy", target: 2, rewardBerries: 75, metric: "postsSpunToday" }
+];
+
 export function getLocalDayKey(ts = Date.now()) {
   const d = new Date(ts);
   const y = d.getFullYear();
@@ -424,13 +447,33 @@ export function getLocalDayKey(ts = Date.now()) {
   return `${y}-${m}-${day}`;
 }
 
-export function defaultMissions() {
-  return [
-    { id: "m_open_3", title: "Saqueador Novato", desc: "Completa 3 encuentros en tu travesía", target: 3, progress: 0, rewardBerries: 350, claimed: false },
-    { id: "m_enemy_2", title: "Cazapiratas y Marinos", desc: "Gana 2 minijuegos contra enemigos", target: 2, progress: 0, rewardBerries: 550, claimed: false },
-    { id: "m_gold_1", title: "Fiebre del Oro", desc: "Abre 1 Cofre de Oro o Maldito", target: 1, progress: 0, rewardBerries: 600, claimed: false },
-    { id: "m_streak_3", title: "Racha Sin Miedo", desc: "Encadena 3 victorias seguidas sin derrotas", target: 3, progress: 0, rewardBerries: 500, claimed: false }
-  ];
+export function generateDailyMissionsForDay(dayKey = getLocalDayKey()) {
+  let seed = 0;
+  for (let i = 0; i < dayKey.length; i++) {
+    seed = (seed * 31 + dayKey.charCodeAt(i)) >>> 0;
+  }
+  const pool = [...DAILY_MISSION_TEMPLATES];
+  const picked = [];
+  while (picked.length < 4 && pool.length > 0) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const idx = seed % pool.length;
+    const tpl = pool.splice(idx, 1)[0];
+    picked.push({
+      id: tpl.id,
+      title: tpl.title,
+      desc: tpl.desc,
+      target: tpl.target,
+      progress: 0,
+      rewardBerries: tpl.rewardBerries,
+      metric: tpl.metric,
+      claimed: false
+    });
+  }
+  return picked;
+}
+
+export function defaultMissions(dayKey = getLocalDayKey()) {
+  return generateDailyMissionsForDay(dayKey);
 }
 
 export const state = {
@@ -453,7 +496,11 @@ export const state = {
   lootBonusPct: 0,
   magnetCharges: 0,
   doubleLootCharges: 0,
-  inventory: { shield: 1, magnet: 1, compass: 1, rum: 1 },
+  frenzyCharges: 0,
+  localRadarActiveUntil: 0,
+  localRadarCenter: null,
+  localRadarRadius: 95,
+  inventory: { shield: 1, magnet: 1, rum: 1, local_radar: 0, frenzy_lure: 0 },
   relics: [],
   collectedCrew: [],
   supplyPosts: [],
@@ -461,10 +508,14 @@ export const state = {
   daysPlayed: 1,
   dailyStreak: 1,
   lastPlayDay: getLocalDayKey(),
+  missionsDayKey: getLocalDayKey(),
   dailyBonusClaimedDay: null,
-  missions: defaultMissions(),
+  missions: defaultMissions(getLocalDayKey()),
   territories: [],
   openedRecord: [],
+  dailyRoutePoints: [],
+  dailyRouteDay: getLocalDayKey(),
+  showDailyRoute: true,
   chests: [],
   activeChain: null,
   chainsCompleted: 0,
@@ -478,7 +529,6 @@ export const state = {
   autoRespawn: true,
   autoWeather: true,
   lastWeatherChangeAt: Date.now(),
-  lastManualWeatherRotateAt: 0,
   soundFeedback: true,
   lastNearbyAlertId: null,
   maxPoorAccuracyMeters: 75,
@@ -541,17 +591,9 @@ export const DEVIL_FRUIT_CATALOG = [
   { id: "df_nika", name: "Hito Hito no Mi: Modelo Nika", rarity: "Mítica", emoji: "☀️", sources: ["gold", "cursed", "enemy"], chance: 0.11, perk: "Risa del Tambor de la Liberación en el Grand Line" }
 ];
 
-export const FUNNY_WANTED_TITLES = [
-  { id: "bar_legend", check: (s) => s.berries === 0 && s.openedCount > 0, nick: "Peligro de Barra con Cero Berries" },
-  { id: "roundabout_scourge", check: (s) => (s.enemiesWonCount || 0) >= 3 && (s.streakCount || 0) >= 2, nick: "Azote de las Rotondas y Caletas" },
-  { id: "sake_drunk", check: (s) => (s.sakeSipCount || 0) >= 3, nick: "Capitán Resaca de Binks" },
-  { id: "all_in_maniac", check: (s) => (s.allInStreakCount || 0) >= 2, nick: "Apostador Sin Freno del Nuevo Mundo" },
-  { id: "rookie_jester", check: (s) => (s.streakCount || 0) === 0, nick: "Grumete de Guardia con Resaca" }
-];
-
 export const FLASH_BOUNTY_TEMPLATES = [
-  { id: "fb_open_1", title: "Encargo Exprés del Den Den Mushi", desc: "Resuelve 1 encuentro en menos de 3 minutos", target: 1, reward: 220, durationMs: 3 * 60 * 1000, kind: "any" },
-  { id: "fb_enemy_1", title: "Caza Relámpago de la Marina", desc: "Gana 1 combate contra enemigo en 3 minutos", target: 1, reward: 280, durationMs: 3 * 60 * 1000, kind: "enemy" }
+  { id: "fb_open_1", title: "Encargo Exprés del Den Den Mushi", desc: "Resuelve 1 encuentro en menos de 3 minutos", target: 1, reward: 65, durationMs: 3 * 60 * 1000, kind: "any" },
+  { id: "fb_enemy_1", title: "Caza Relámpago de la Marina", desc: "Gana 1 combate contra enemigo en 3 minutos", target: 1, reward: 85, durationMs: 3 * 60 * 1000, kind: "enemy" }
 ];
 
 export const FUNNY_ACHIEVEMENTS = [
@@ -599,15 +641,64 @@ function dayKeyToLocalMidnightMs(dayKey) {
   return new Date(y, m - 1, d).getTime();
 }
 
+export function getSevenDayCycleInfo(nowTs = Date.now()) {
+  const todayKey = getLocalDayKey(nowTs);
+  const todayMs = dayKeyToLocalMidnightMs(todayKey) || nowTs;
+  const startKey = state.sevenDayCycleStart || todayKey;
+  let startMs = dayKeyToLocalMidnightMs(startKey) || todayMs;
+  const dayMs = 24 * 60 * 60 * 1000;
+  let diffDays = Math.floor((todayMs - startMs) / dayMs);
+  if (diffDays < 0) {
+    state.sevenDayCycleStart = todayKey;
+    startMs = todayMs;
+    diffDays = 0;
+  }
+  while (diffDays >= 7) {
+    startMs += 7 * dayMs;
+    diffDays -= 7;
+  }
+  const cycleStartKey = getLocalDayKey(startMs);
+  state.sevenDayCycleStart = cycleStartKey;
+  const dayIndexInCycle = Math.min(6, Math.max(0, diffDays));
+  const days = Array.from({ length: 7 }, (_, idx) => {
+    const k = getLocalDayKey(startMs + idx * dayMs);
+    const isToday = idx === dayIndexInCycle;
+    const isPast = idx < dayIndexInCycle;
+    const claimed = Array.isArray(state.sevenDayClaimedKeys) && state.sevenDayClaimedKeys.includes(k);
+    const baseReward = 45 + idx * 15;
+    return { index: idx, dayNum: idx + 1, dayKey: k, isToday, isPast, claimed, reward: baseReward };
+  });
+  return { cycleStartKey, dayIndexInCycle, days };
+}
+
 export function syncDailyTracker(nowTs = Date.now()) {
   const todayKey = getLocalDayKey(nowTs);
+  if (state.dailyRouteDay !== todayKey) {
+    state.dailyRouteDay = todayKey;
+    state.dailyRoutePoints = [];
+  }
+  if (state.missionsDayKey !== todayKey) {
+    state.missionsDayKey = todayKey;
+    state.missions = generateDailyMissionsForDay(todayKey);
+  }
+  if (!state.sevenDayCycleStart) {
+    state.sevenDayCycleStart = todayKey;
+  }
+  if (!Array.isArray(state.sevenDayClaimedKeys)) {
+    state.sevenDayClaimedKeys = [];
+  }
+
   if (!state.lastPlayDay) {
     state.lastPlayDay = todayKey;
     state.daysPlayed = Math.max(1, state.daysPlayed || 1);
     state.dailyStreak = Math.max(1, state.dailyStreak || 1);
+    getSevenDayCycleInfo(nowTs);
     return;
   }
-  if (state.lastPlayDay === todayKey) return;
+  if (state.lastPlayDay === todayKey) {
+    getSevenDayCycleInfo(nowTs);
+    return;
+  }
 
   const prevMs = dayKeyToLocalMidnightMs(state.lastPlayDay);
   const currMs = dayKeyToLocalMidnightMs(todayKey);
@@ -618,6 +709,7 @@ export function syncDailyTracker(nowTs = Date.now()) {
   state.daysPlayed = (state.daysPlayed || 1) + 1;
   state.dailyStreak = diffDays === 1 ? (state.dailyStreak || 0) + 1 : 1;
   state.lastPlayDay = todayKey;
+  getSevenDayCycleInfo(nowTs);
 }
 
 export function getWantedTier(score = state.wantedScore) {
@@ -626,6 +718,16 @@ export function getWantedTier(score = state.wantedScore) {
     if (score >= t.minScore) current = t;
   }
   return current;
+}
+
+export function getLowerProfileCost(score = state.wantedScore) {
+  const cleanScore = Math.max(0, Number(score) || 0);
+  return 180 + cleanScore * 65;
+}
+
+export function getTerritoryRadiusForLevel(level = 1) {
+  const lv = Math.max(1, Number(level) || 1);
+  return Math.min(135, 36 + (lv - 1) * 11);
 }
 
 export function getDevilFruitBonuses(chest = null) {
@@ -745,16 +847,33 @@ export function getActivePointerStyle() {
   return GPS_POINTER_STYLES.find(p => p.id === state.pointerStyleId) || GPS_POINTER_STYLES[0];
 }
 
+export function getTerritoryReachBonus(lat = state.lat, lon = state.lon) {
+  const inside = (state.territories || []).some(
+    t => typeof t.lat === "number" && typeof t.lon === "number" &&
+         distanceMeters(lat, lon, t.lat, t.lon) <= (t.radius || getTerritoryRadiusForLevel(t.level || 1))
+  );
+  return inside ? 22 : 0;
+}
+
 export function getActiveOpenRadius() {
   const weather = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
   const namiBonus = hasCrewPerk("nami_log") ? 4 : 0;
   const relicBonus = getRelicBonuses().radiusBonus || 0;
-  return Math.max(15, BASE_RADIUS_METERS + (state.magnetCharges > 0 ? 35 : 0) + (weather.bonusRadius || 0) + namiBonus + relicBonus);
+  const territoryBonus = getTerritoryReachBonus(state.lat, state.lon);
+  return Math.max(
+    15,
+    BASE_RADIUS_METERS +
+      (state.magnetCharges > 0 ? 35 : 0) +
+      (weather.bonusRadius || 0) +
+      namiBonus +
+      relicBonus +
+      territoryBonus
+  );
 }
 
 export function exportSaveData() {
   return {
-    version: 13,
+    version: 14,
     berries: state.berries,
     openedCount: state.openedCount,
     enemiesWonCount: state.enemiesWonCount,
@@ -767,6 +886,7 @@ export function exportSaveData() {
     lootBonusPct: state.lootBonusPct,
     magnetCharges: state.magnetCharges,
     doubleLootCharges: state.doubleLootCharges,
+    frenzyCharges: state.frenzyCharges || 0,
     inventory: state.inventory,
     relics: state.relics,
     collectedCrew: state.collectedCrew,
@@ -775,10 +895,16 @@ export function exportSaveData() {
     daysPlayed: state.daysPlayed,
     dailyStreak: state.dailyStreak,
     lastPlayDay: state.lastPlayDay,
+    missionsDayKey: state.missionsDayKey || getLocalDayKey(),
+    sevenDayCycleStart: state.sevenDayCycleStart || getLocalDayKey(),
+    sevenDayClaimedKeys: Array.isArray(state.sevenDayClaimedKeys) ? state.sevenDayClaimedKeys : [],
     dailyBonusClaimedDay: state.dailyBonusClaimedDay,
     missions: state.missions,
     territories: state.territories,
     openedRecord: state.openedRecord,
+    dailyRoutePoints: Array.isArray(state.dailyRoutePoints) ? state.dailyRoutePoints : [],
+    dailyRouteDay: state.dailyRouteDay || getLocalDayKey(),
+    showDailyRoute: typeof state.showDailyRoute === "boolean" ? state.showDailyRoute : true,
     nodeFilter: state.nodeFilter,
     snapToOsm: state.snapToOsm,
     filterPoorGps: state.filterPoorGps,
@@ -787,7 +913,6 @@ export function exportSaveData() {
     autoRespawn: state.autoRespawn,
     autoWeather: state.autoWeather,
     lastWeatherChangeAt: state.lastWeatherChangeAt,
-    lastManualWeatherRotateAt: state.lastManualWeatherRotateAt || 0,
     soundFeedback: state.soundFeedback,
     radiusMeters: state.radiusMeters,
     logPoseMode: state.logPoseMode,
@@ -829,7 +954,14 @@ export function applyLoadedSave(p) {
   if (typeof p.lootBonusPct === "number") state.lootBonusPct = p.lootBonusPct;
   if (typeof p.magnetCharges === "number") state.magnetCharges = p.magnetCharges;
   if (typeof p.doubleLootCharges === "number") state.doubleLootCharges = p.doubleLootCharges;
-  if (p.inventory && typeof p.inventory === "object") state.inventory = { ...state.inventory, ...p.inventory };
+  if (typeof p.frenzyCharges === "number") state.frenzyCharges = p.frenzyCharges;
+  if (p.inventory && typeof p.inventory === "object") {
+    const mergedInv = { shield: 0, magnet: 0, rum: 0, local_radar: 0, frenzy_lure: 0, ...p.inventory };
+    if (typeof p.inventory.magnet === "number" && typeof p.magnetCharges !== "number") {
+      mergedInv.magnet = p.inventory.magnet;
+    }
+    state.inventory = mergedInv;
+  }
   if (Array.isArray(p.relics)) state.relics = p.relics;
   if (Array.isArray(p.collectedCrew)) state.collectedCrew = p.collectedCrew;
   if (Array.isArray(p.supplyPosts)) state.supplyPosts = p.supplyPosts;
@@ -837,12 +969,25 @@ export function applyLoadedSave(p) {
   if (typeof p.daysPlayed === "number") state.daysPlayed = p.daysPlayed;
   if (typeof p.dailyStreak === "number") state.dailyStreak = p.dailyStreak;
   if (typeof p.lastPlayDay === "string") state.lastPlayDay = p.lastPlayDay;
+  if (typeof p.missionsDayKey === "string") state.missionsDayKey = p.missionsDayKey;
+  if (typeof p.sevenDayCycleStart === "string") state.sevenDayCycleStart = p.sevenDayCycleStart;
+  if (Array.isArray(p.sevenDayClaimedKeys)) state.sevenDayClaimedKeys = p.sevenDayClaimedKeys;
   if (typeof p.dailyBonusClaimedDay === "string" || p.dailyBonusClaimedDay === null) {
     state.dailyBonusClaimedDay = p.dailyBonusClaimedDay;
   }
   if (Array.isArray(p.missions)) state.missions = p.missions;
-  if (Array.isArray(p.territories)) state.territories = p.territories;
+  if (Array.isArray(p.territories)) {
+    state.territories = p.territories.map(t => ({
+      ...t,
+      customName: typeof t.customName === "string" ? t.customName : "",
+      pendingInvestment: typeof t.pendingInvestment === "number" ? t.pendingInvestment : 0,
+      lastTributeDay: typeof t.lastTributeDay === "string" ? t.lastTributeDay : null
+    }));
+  }
   if (Array.isArray(p.openedRecord)) state.openedRecord = p.openedRecord;
+  if (Array.isArray(p.dailyRoutePoints)) state.dailyRoutePoints = p.dailyRoutePoints;
+  if (typeof p.dailyRouteDay === "string") state.dailyRouteDay = p.dailyRouteDay;
+  if (typeof p.showDailyRoute === "boolean") state.showDailyRoute = p.showDailyRoute;
   if (typeof p.nodeFilter === "string") state.nodeFilter = p.nodeFilter;
   if (typeof p.snapToOsm === "boolean") state.snapToOsm = p.snapToOsm;
   if (typeof p.filterPoorGps === "boolean") state.filterPoorGps = p.filterPoorGps;
@@ -851,7 +996,6 @@ export function applyLoadedSave(p) {
   if (typeof p.autoRespawn === "boolean") state.autoRespawn = p.autoRespawn;
   if (typeof p.autoWeather === "boolean") state.autoWeather = p.autoWeather;
   if (typeof p.lastWeatherChangeAt === "number") state.lastWeatherChangeAt = p.lastWeatherChangeAt;
-  if (typeof p.lastManualWeatherRotateAt === "number") state.lastManualWeatherRotateAt = p.lastManualWeatherRotateAt;
   if (typeof p.soundFeedback === "boolean") state.soundFeedback = p.soundFeedback;
   if (typeof p.radiusMeters === "number") state.radiusMeters = p.radiusMeters;
   if (typeof p.logPoseMode === "string") state.logPoseMode = p.logPoseMode;

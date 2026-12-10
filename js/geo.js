@@ -207,7 +207,8 @@ export function resolvePlaceLabel(lat, lon, customLandmarks = [], territories = 
   }
   const nearTerr = (territories || []).find(t => typeof t.lat === "number" && typeof t.lon === "number" && distanceMeters(lat, lon, t.lat, t.lon) <= 180);
   if (nearTerr?.name) {
-    return { placeName: `Cerca de ${nearTerr.name}`, coordsText };
+    const labelName = nearTerr.customName?.trim() || nearTerr.name;
+    return { placeName: `Cerca de ${labelName}`, coordsText };
   }
   return { placeName: `Coordenadas ${coordsText}`, coordsText };
 }
