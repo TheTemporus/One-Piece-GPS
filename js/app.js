@@ -1,4 +1,5 @@
 import {
+  AMBUSH_COOLDOWN_MS,
   AUTO_SPAWN_INTERVAL_MS,
   CREW_DEX_POOL,
   ENEMY_TEMPLATES,
@@ -8,6 +9,7 @@ import {
   MAP_NODE_FILTERS,
   MAX_ACTIVE_NODES,
   MAX_MEMORY_BASE,
+  MAX_TERRITORIES,
   RELIC_CATALOG,
   SEA_WEATHER_EVENTS,
   SHOP_ITEMS,
@@ -44,13 +46,33 @@ import {
   distanceMeters,
   ensureLandmarksCached,
   fetchOsmCandidates,
-  findNearbyLandmarkWithCustom,
-  randomPointAround
+  randomPointAround,
+  resolvePlaceLabel
 } from "./geo.js";
 import { clearActiveMinigame, startRandomMinigame } from "./minigames.js";
 
 const BUSTER_CALL_COOLDOWN_MS = 18 * 60 * 1000;
 let lastRandomBusterCallAt = 0;
+
+function updateGpsWarningBanner() {
+  const banner = document.getElementById("gpsWarningBanner");
+  const textEl = document.getElementById("gpsWarningText");
+  if (!banner || !textEl) return;
+  const msg = state.gpsWarningText || "";
+  if (msg) {
+    textEl.textContent = msg;
+    banner.classList.add("show");
+    document.body.classList.add("has-gps-warning");
+  } else {
+    banner.classList.remove("show");
+    document.body.classList.remove("has-gps-warning");
+  }
+}
+
+function setGpsWarning(msg = "") {
+  state.gpsWarningText = msg;
+  updateGpsWarningBanner();
+}
 
 function getFunnyNickname() {
   const eq = getEquippedTitleObj();
@@ -248,6 +270,7 @@ function tryCollectDevilFruit(chest) {
 
 function cancelMinigame() {
   clearActiveMinigame();
+  state.allInStake = 0;
   closeSheet();
   showToast("Encuentro aplazado (sigue en el mapa)");
 }
@@ -382,7 +405,7 @@ function ensureSupplyPostsAround(lat, lon) {
       lastSpinAt: 0
     });
   }
-  state.supplyPosts = existing.slice(0, 18);
+  state.supplyPosts = existing.slice(0, 24);
   saveProgress();
   renderSupplyPosts();
 }
@@ -522,10 +545,20 @@ function formatMemoryCoords(lat, lon) {
   return `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
 }
 
+function getMemoryPlaceText(item) {
+  if (!item) return "Sin ubicación";
+  if (item.placeName) return item.placeName;
+  if (item.highlightName) return item.highlightName;
+  if (typeof item.lat === "number" && typeof item.lon === "number") {
+    return resolvePlaceLabel(item.lat, item.lon, state.customLandmarks, state.territories).placeName;
+  }
+  return "Sin ubicación";
+}
+
 function getFilteredMemories() {
   const list = state.openedRecord || [];
   if (memoryFilterMode === "pinned") return list.filter(x => Boolean(x.pinned));
-  if (memoryFilterMode === "landmark") return list.filter(x => Boolean(x.highlight));
+  if (memoryFilterMode === "landmark") return list.filter(x => Boolean(x.highlight || x.highlightName));
   return list;
 }
 
@@ -540,7 +573,8 @@ function renderMemories() {
       : "Recuerdo";
     const glowClass = item.pinned ? " pinned-glow" : (item.highlight ? " landmark-glow" : "");
     const pinGlyph = item.pinned ? "📌" : (item.highlight ? "🏛️" : "📍");
-    const extraTag = item.highlightName ? `<br/><span style="color:#6ee7b7;font-size:11px;">🏛️ ${item.highlightName}</span>` : "";
+    const placeLine = `<br/><span style="color:#93c5fd;font-size:11px;">📌 ${getMemoryPlaceText(item)}</span>`;
+    const coordsLine = `<br/><span style="color:#cbd5e1;font-size:10.5px;">🌐 ${formatMemoryCoords(item.lat, item.lon)}</span>`;
     const icon = L.divIcon({
       className: "",
       html: `<div class="memory-marker${glowClass}">${pinGlyph}</div>`,
@@ -548,7 +582,7 @@ function renderMemories() {
       iconAnchor: [14, 14]
     });
     L.marker([item.lat, item.lon], { icon })
-      .bindPopup(`<strong>${pinGlyph} ${item.title}</strong><br/><span style="font-size:12px;">${item.rarity || "Encuentro"} · ${whenStr}</span>${extraTag}`)
+      .bindPopup(`<strong>${pinGlyph} ${item.title}</strong><br/><span style="font-size:12px;">${item.rarity || "Encuentro"} · ${whenStr}</span>${placeLine}${coordsLine}`)
       .addTo(memoryLayerGroup);
   }
 }
@@ -563,12 +597,15 @@ function focusMemoryLocation(idx) {
   renderMemories();
   closeSheet();
   map.setView([item.lat, item.lon], 17);
-  showToast(`📍 ${item.title}`);
+  showToast(`📍 ${item.title} · ${getMemoryPlaceText(item)}`);
 }
 
 function renderTerritories() {
   territoryLayerGroup.clearLayers();
   for (const t of state.territories || []) {
+    if (typeof t.lat !== "number" || typeof t.lon !== "number") continue;
+    const distKm = distanceMeters(state.lat, state.lon, t.lat, t.lon) / 1000;
+    const distTag = distKm >= 2 ? ` · ${Math.round(distKm)} km` : "";
     L.circle([t.lat, t.lon], {
       radius: t.radius || 75,
       color: "#10b981",
@@ -577,7 +614,7 @@ function renderTerritories() {
       weight: 2,
       dashArray: "5 5"
     })
-      .bindTooltip(`🏴‍☠️ ${t.name} (+${t.income || 25} Berries)`, { direction: "top" })
+      .bindTooltip(`🏴‍☠️ ${t.name} (+${t.income || 25} Berries)${distTag}`, { direction: "top" })
       .addTo(territoryLayerGroup);
   }
 }
@@ -607,7 +644,7 @@ function claimTerritoryForChest(chest) {
       level: 1,
       income
     });
-    state.territories = state.territories.slice(0, 20);
+    state.territories = state.territories.slice(0, MAX_TERRITORIES);
     renderTerritories();
     return `¡Nuevo territorio conquistado: ${zoneName}!`;
   }
@@ -648,7 +685,7 @@ function collectTerritoryIncome() {
   playFeedback("open");
   saveProgress();
   updateHud();
-  showToast(`¡Tributo de territorios: +${total} Berries!`);
+  showToast(`¡Tributo de territorios (${list.length} zonas): +${total} Berries!`);
 }
 
 function pickEncounter(forcedId = null) {
@@ -668,6 +705,25 @@ function pickEncounter(forcedId = null) {
   if (r < 0.84) return { kind: "chest", id: "silver", name: "Cofre de Plata", emoji: "🧰", badge: "badge-silver", mult: 2.5, penalty: 85 };
   if (r < 0.93) return { kind: "chest", id: "gold", name: "Cofre de Oro", emoji: "👑", badge: "badge-gold", mult: 5, penalty: 110 };
   return { kind: "chest", id: "cursed", name: "Cofre Maldito Marina", emoji: "☠️", badge: "badge-cursed", mult: 6.5, penalty: 150 };
+}
+
+function maybeRollAmbush(chest) {
+  if (!chest || chest.chainMeta || chest.isBusterCall) return false;
+  const now = Date.now();
+  if (now - (state.lastAmbushAt || 0) < AMBUSH_COOLDOWN_MS) return false;
+  const isEnemy = chest.rarity.kind === "enemy";
+  const rarityBoost = chest.rarity.id === "cursed" ? 0.14 : (chest.rarity.id === "gold" ? 0.10 : (isEnemy ? 0.08 : 0.04));
+  const chance = Math.min(0.32, 0.12 + rarityBoost);
+  if (Math.random() < chance) {
+    state.lastAmbushAt = now;
+    const raider = ENEMY_TEMPLATES[Math.floor(Math.random() * ENEMY_TEMPLATES.length)];
+    chest.isAmbush = true;
+    chest.ambushRaider = raider.name;
+    chest.title = `⚠️ Emboscada de ${raider.name} (${chest.title})`;
+    playFeedback("trap");
+    return true;
+  }
+  return false;
 }
 
 function spawnChainNextStep(fromLat, fromLon, nextStep, totalSteps, rewardBonus) {
@@ -882,7 +938,7 @@ function claimMission(missionId) {
 function finalizeEncounter(chest, won, reasonText = "") {
   if (!chest || chest.opened) return;
   syncDailyTracker();
-  const isEnemy = chest.rarity.kind === "enemy";
+  const isEnemy = chest.rarity.kind === "enemy" || Boolean(chest.isAmbush);
   const wanted = getWantedTier();
 
   if (state.magnetCharges > 0) {
@@ -906,7 +962,8 @@ function finalizeEncounter(chest, won, reasonText = "") {
     const relicBonuses = getRelicBonuses(chest);
     const totalPenRed = Math.min(34, (fruitBonuses.penaltyReductionPct || 0) + (relicBonuses.penaltyReductionPct || 0));
     const fruitPenMult = Math.max(0.66, 1 - totalPenRed / 100);
-    const pen = Math.round((chest.rarity.penalty || 60) * (1 + (wanted.diffBonus || 0) * 0.16) * chopperMult * fruitPenMult) + stakeUsed;
+    const ambushPenMult = chest.isAmbush ? 1.2 : 1.0;
+    const pen = Math.round((chest.rarity.penalty || 60) * (1 + (wanted.diffBonus || 0) * 0.16) * chopperMult * fruitPenMult * ambushPenMult) + stakeUsed;
     state.berries = Math.max(0, state.berries - pen);
     state.streakCount = 0;
     state.wantedScore = Math.max(0, state.wantedScore - 1);
@@ -926,7 +983,8 @@ function finalizeEncounter(chest, won, reasonText = "") {
   state.streakCount += 1;
   state.bestStreak = Math.max(state.bestStreak || 0, state.streakCount);
   state.wantedScore += isEnemy ? 2 : 1;
-  if (isEnemy) state.enemiesWonCount += 1;
+  if (chest.rarity.kind === "enemy") state.enemiesWonCount += 1;
+  if (chest.isAmbush) state.ambushesWonCount = (state.ambushesWonCount || 0) + 1;
 
   const sakeMult = state.doubleLootCharges > 0 ? 2 : 1;
   if (state.doubleLootCharges > 0) {
@@ -937,6 +995,7 @@ function finalizeEncounter(chest, won, reasonText = "") {
     o => typeof o.lat === "number" && typeof o.lon === "number" && distanceMeters(o.lat, o.lon, chest.lat, chest.lon) < 150
   );
   const firstVisitPct = isFirstVisitSpot ? 15 : 0;
+  const ambushBonusPct = chest.isAmbush ? 25 : 0;
 
   const protectedMemoriesCount = (state.openedRecord || []).filter(m => m.pinned || m.highlight).length;
   const memoryBonusPct = Math.min(15, Math.floor(protectedMemoriesCount / 2));
@@ -957,13 +1016,14 @@ function finalizeEncounter(chest, won, reasonText = "") {
   const chainBonus = chest.chainMeta ? (chest.chainMeta.isFinal ? (chest.chainMeta.rewardBonus || 180) : 65) + robinBonus + (relicBonusesWin.chainBonus || 0) : 0;
   const stakeWinBonus = stakeUsed > 0 ? Math.round(stakeUsed * 1.5) : 0;
   const fruitBonusesWin = getDevilFruitBonuses(chest);
-  const totalMult = (1 + (state.lootBonusPct + memoryBonusPct + crewBonusPct + crewRolePct + firstVisitPct + fruitBonusesWin.lootBonusPct + relicBonusesWin.lootBonusPct + titleLootPct) / 100) * sakeMult * (weatherObj.berryMult || 1) * (wanted.lootMult || 1);
+  const totalMult = (1 + (state.lootBonusPct + memoryBonusPct + crewBonusPct + crewRolePct + firstVisitPct + ambushBonusPct + fruitBonusesWin.lootBonusPct + relicBonusesWin.lootBonusPct + titleLootPct) / 100) * sakeMult * (weatherObj.berryMult || 1) * (wanted.lootMult || 1);
   const reward = Math.round(baseReward * totalMult) + chainBonus + stakeWinBonus;
   state.berries += reward;
   state.bestSingleLoot = Math.max(state.bestSingleLoot || 0, reward);
 
   const territoryMsg = claimTerritoryForChest(chest);
-  const nearPoi = findNearbyLandmarkWithCustom(chest.lat, chest.lon, state.customLandmarks);
+  const placeInfo = resolvePlaceLabel(chest.lat, chest.lon, state.customLandmarks, state.territories);
+  const hasNamedPoi = placeInfo.placeName && !placeInfo.placeName.startsWith("Coordenadas ");
   const crewMsg = tryCatchCrewMember(chest);
   const fruitMsg = tryCollectDevilFruit(chest);
   const pointerMsg = tryUnlockPointerFromTreasure(chest);
@@ -1024,13 +1084,14 @@ function finalizeEncounter(chest, won, reasonText = "") {
   const nowTs = Date.now();
   const memItem = {
     title: chest.title,
-    rarity: chest.rarity.name,
+    rarity: chest.isAmbush ? `${chest.rarity.name} · Emboscada` : chest.rarity.name,
     at: nowTs,
     lat: chest.lat,
     lon: chest.lon,
-    pinned: Boolean(nearPoi),
-    highlight: Boolean(nearPoi),
-    highlightName: nearPoi ? nearPoi.name : null
+    placeName: placeInfo.placeName,
+    pinned: Boolean(hasNamedPoi || chest.isAmbush),
+    highlight: Boolean(hasNamedPoi),
+    highlightName: hasNamedPoi ? placeInfo.placeName : null
   };
   state.openedRecord = pruneMemoriesSmart([memItem, ...(state.openedRecord || [])]);
 
@@ -1052,7 +1113,11 @@ function finalizeEncounter(chest, won, reasonText = "") {
   renderMemories();
   saveProgress();
   updateHud();
-  const tagBits = [isFirstVisitSpot ? "🆕 +15%" : "", stakeWinBonus > 0 ? `🎲 +${stakeWinBonus}` : ""].filter(Boolean).join(" ");
+  const tagBits = [
+    isFirstVisitSpot ? "🆕 +15%" : "",
+    chest.isAmbush ? "⚠️ +25%" : "",
+    stakeWinBonus > 0 ? `🎲 +${stakeWinBonus}` : ""
+  ].filter(Boolean).join(" ");
   showToast(`+${reward} Berries${tagBits ? ` (${tagBits})` : ""} · ${territoryMsg}${crewMsg}${fruitMsg}${pointerMsg}${flashMsg}${buggyQuip}${extraMsg}${chainMsg}`);
 }
 
@@ -1075,6 +1140,8 @@ function openChest(chestId) {
     showToast(`Acércate más (${Math.round(dist)} m / máx. ${openRadius} m)`);
     return;
   }
+
+  maybeRollAmbush(chest);
   const isFirstVisitSpot = !(state.openedRecord || []).some(
     o => typeof o.lat === "number" && typeof o.lon === "number" && distanceMeters(o.lat, o.lon, chest.lat, chest.lon) < 150
   );
@@ -1083,10 +1150,10 @@ function openChest(chestId) {
   if (state.berries >= 50) {
     openSheet(`
       <div class="sheet-head">
-        <h3 style="margin:0;">${chest.rarity.emoji} ${chest.title}</h3>
+        <h3 style="margin:0;">${chest.isAmbush ? "⚠️" : chest.rarity.emoji} ${chest.title}</h3>
         <button class="close-btn" onclick="cancelMinigame()">✕</button>
       </div>
-      <p class="card-sub" style="margin-top:4px;">${chest.rarity.name} · ${isFirstVisitSpot ? "🆕 Zona nueva (+15% botín)" : "Zona explorada"}</p>
+      <p class="card-sub" style="margin-top:4px;">${chest.rarity.name}${chest.isAmbush ? " · ¡Emboscada (+25% botín / +20% riesgo)!" : ""} · ${isFirstVisitSpot ? "🆕 Zona nueva (+15% botín)" : "Zona explorada"}</p>
       <p class="card-sub">¿Quieres jugar normal o meter un reto <strong>A Todo o Nada</strong> con extra de Berries si ganas?</p>
       <div class="control-row">
         <button class="btn-gold" onclick="launchEncounterMinigame('${chest.id}', 0)">Entrar normal</button>
@@ -1272,15 +1339,17 @@ function renderBuffs() {
   const strip = document.getElementById("buffStrip");
   const wanted = getWantedTier();
   const shields = state.inventory.shield || 0;
+  const terrCount = (state.territories || []).length;
   const chips = [
     { text: `📅 Día ${state.daysPlayed} · ${state.dailyStreak}d`, cls: "gold-tag" },
     { text: `${wanted.emoji} ${wanted.title}`, cls: "" },
-    { text: `🛡️ Escudos x${shields}`, cls: "shield-tag" }
+    { text: `🛡️ x${shields}`, cls: "shield-tag" }
   ];
-  if (state.activeChain) chips.push({ text: `🗺️ Cadena ${state.activeChain.step}/${state.activeChain.totalSteps}`, cls: "gold-tag" });
+  if (terrCount > 0) chips.push({ text: `🏴‍☠️ ${terrCount} zonas`, cls: "" });
+  if (state.activeChain) chips.push({ text: `🗺️ ${state.activeChain.step}/${state.activeChain.totalSteps}`, cls: "gold-tag" });
   if (state.streakCount > 0) chips.push({ text: `🔥 Racha ${state.streakCount}`, cls: "" });
-  if (state.doubleLootCharges > 0) chips.push({ text: `🍶 Sake x2 (${state.doubleLootCharges})`, cls: "gold-tag" });
-  if (state.magnetCharges > 0) chips.push({ text: `🧲 Imán (${state.magnetCharges})`, cls: "shield-tag" });
+  if (state.doubleLootCharges > 0) chips.push({ text: `🍶 x2 (${state.doubleLootCharges})`, cls: "gold-tag" });
+  if (state.magnetCharges > 0) chips.push({ text: `🧲 (${state.magnetCharges})`, cls: "shield-tag" });
   if (state.lootBonusPct > 0) chips.push({ text: `⚓ +${state.lootBonusPct}%`, cls: "" });
   strip.innerHTML = chips.map(c => `<span class="buff-tag ${c.cls}">${c.text}</span>`).join("");
 }
@@ -1307,6 +1376,7 @@ function updateHud() {
   document.getElementById("berriesCount").textContent = state.berries.toLocaleString("es-ES");
   document.getElementById("gpsStatus").textContent = state.hasRealGps ? "GPS" : "Prueba";
   updateAccuracyBadge();
+  updateGpsWarningBanner();
   updateQuestAlertDot();
   openRadiusCircle.setRadius(getActiveOpenRadius());
   renderBuffs();
@@ -1431,18 +1501,30 @@ function setPosition(lat, lon, real = false, accMeters = null) {
     if (state.bestAccuracy === null || accMeters < state.bestAccuracy) {
       state.bestAccuracy = accMeters;
     }
+    const isPoor = accMeters > state.maxPoorAccuracyMeters;
+    if (isPoor) {
+      setGpsWarning(`Señal débil / ubicación por red o SIM (±${Math.round(accMeters)} m). Comprueba posición antes de reclamar.`);
+    } else {
+      setGpsWarning("");
+    }
     if (
       state.filterPoorGps &&
-      accMeters > state.maxPoorAccuracyMeters &&
+      isPoor &&
       state.bestAccuracy <= 40
     ) {
       state.accuracy = accMeters;
       updateHud();
       return;
     }
+  } else if (!real) {
+    setGpsWarning("Sin señal GPS directa del móvil: usando ubicación de prueba/respaldo.");
   }
 
   const moved = distanceMeters(state.lat, state.lon, lat, lon);
+  if (real && state.hasRealGps && moved > 25000 && typeof accMeters === "number" && accMeters > state.maxPoorAccuracyMeters) {
+    setGpsWarning(`Salto brusco de ubicación (${Math.round(moved / 1000)} km · ±${Math.round(accMeters)} m). Posible error de red/SIM.`);
+  }
+
   if (real && state.smoothMarker && moved < state.minMoveJitterMeters && state.hasRealGps) {
     state.accuracy = accMeters;
     accuracyCircle.setLatLng([state.lat, state.lon]);
@@ -1497,7 +1579,10 @@ function handleOrientation(e) {
 }
 
 function startGpsWatch() {
-  if (!("geolocation" in navigator)) return;
+  if (!("geolocation" in navigator)) {
+    setGpsWarning("Este navegador no expone geolocalización; usando posición de prueba.");
+    return;
+  }
   navigator.geolocation.watchPosition(
     pos => {
       const firstFix = !state.hasRealGps;
@@ -1511,9 +1596,25 @@ function startGpsWatch() {
     },
     err => {
       console.warn("GPS error:", err.message);
+      setGpsWarning(`Aviso GPS (${err.message || "señal no disponible"}). Posible fallo de cobertura o red.`);
+      updateHud();
     },
     { enableHighAccuracy: true, maximumAge: 1500, timeout: 12000 }
   );
+}
+
+async function toggleFullscreenMode() {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+      showToast("⛶ Pantalla completa activada");
+    } else {
+      await document.exitFullscreen();
+      showToast("Saliste de pantalla completa");
+    }
+  } catch (_) {
+    showToast("Tu navegador no permitió cambiar pantalla completa aquí");
+  }
 }
 
 const modalBackdrop = document.getElementById("modalBackdrop");
@@ -1608,7 +1709,7 @@ function renderMissionsSheet() {
       <button class="btn-gold" ${(!chainActive && !chainAvailableToday) ? "disabled" : ""} onclick="startTreasureChain(false)">${chainBtnText}</button>
     </div>
     <div class="card-sub" style="margin-top:0;margin-bottom:12px;">
-      Victorias: <strong>${state.enemiesWonCount}</strong> · Racha: <strong>${state.streakCount}</strong> (Récord: <strong>${state.bestStreak || 0}</strong>) · Cadenas completadas: <strong>${state.chainsCompleted}</strong>
+      Victorias: <strong>${state.enemiesWonCount}</strong> · Emboscadas ganadas: <strong>${state.ambushesWonCount || 0}</strong> · Racha: <strong>${state.streakCount}</strong> (Récord: <strong>${state.bestStreak || 0}</strong>) · Cadenas completadas: <strong>${state.chainsCompleted}</strong>
     </div>
     ${rows}
     <details class="accordion-box">
@@ -1708,14 +1809,19 @@ function renderInventorySheet() {
     </div>
 
     <div class="section-label">Territorios conquistados (${(state.territories || []).length})</div>
+    <div class="card-sub" style="margin-top:0;margin-bottom:6px;">Tus zonas quedan guardadas en sus coordenadas reales (si viajas de Madrid a Ibiza o vuelves, siguen ahí).</div>
     <div class="control-row" style="margin-top:0;margin-bottom:10px;">
       <button class="btn-gold" onclick="collectTerritoryIncome()">Cobrar tributo de zonas</button>
       <button class="btn-secondary" onclick="lowerWantedProfile()">🕶️ Bajar perfil (120💰)</button>
     </div>
     ${(state.territories || []).length
-      ? state.territories.map(t => {
+      ? state.territories.slice(0, 30).map(t => {
           const upCost = (t.level || 1) * 140;
-          return `<div class="card-row"><div><div class="card-title">🏴‍☠️ ${t.name} (Nv.${t.level || 1})</div><div class="card-sub">Aporta +${t.income || 25} Berries al cobrar tributo</div></div><button class="btn-secondary" ${state.berries < upCost ? "disabled" : ""} onclick="upgradeTerritory('${t.id}')">Subir (${upCost}💰)</button></div>`;
+          const distKm = typeof t.lat === "number" && typeof t.lon === "number"
+            ? distanceMeters(state.lat, state.lon, t.lat, t.lon) / 1000
+            : 0;
+          const locTxt = distKm >= 2 ? `A ${Math.round(distKm)} km · ${formatMemoryCoords(t.lat, t.lon)}` : formatMemoryCoords(t.lat, t.lon);
+          return `<div class="card-row"><div><div class="card-title">🏴‍☠️ ${t.name} (Nv.${t.level || 1})</div><div class="card-sub">+${t.income || 25} Berries · 🌐 ${locTxt}</div></div><button class="btn-secondary" ${state.berries < upCost ? "disabled" : ""} onclick="upgradeTerritory('${t.id}')">Subir (${upCost}💰)</button></div>`;
         }).join("")
       : `<p class="card-sub">Gana un encuentro para conquistar tu primer territorio.</p>`
     }
@@ -1797,15 +1903,16 @@ function renderInventorySheet() {
               const dateTxt = o.at
                 ? new Date(o.at).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
                 : "";
+              const placeTxt = getMemoryPlaceText(o);
               const badgeTxt = [
                 o.pinned ? "📌 Fijado" : "",
-                o.highlight ? `🏛️ ${o.highlightName || "Destacado"}` : ""
+                o.highlight ? "🏛️ Monumento" : ""
               ].filter(Boolean).join(" · ");
               return `
                 <div class="card-row">
                   <div>
                     <div class="card-title">✅ ${o.title}</div>
-                    <div class="card-sub">${o.rarity}${dateTxt ? ` · ${dateTxt}` : ""}${badgeTxt ? `<br/><strong style="color:#fde68a;">${badgeTxt}</strong>` : ""}<br/>📍 ${formatMemoryCoords(o.lat, o.lon)}</div>
+                    <div class="card-sub">${o.rarity}${dateTxt ? ` · ${dateTxt}` : ""}${badgeTxt ? ` · <strong style="color:#fde68a;">${badgeTxt}</strong>` : ""}<br/>📌 ${placeTxt}<br/>🌐 ${formatMemoryCoords(o.lat, o.lon)}</div>
                   </div>
                   <div style="display:flex;gap:6px;align-items:center;">
                     <button class="icon-action-btn ${o.pinned ? "is-active" : ""}" title="Fijar recuerdo" onclick="togglePinMemory(${realIdx})">📌</button>
@@ -1889,6 +1996,7 @@ function applyJsonSaveString(rawText) {
 
 function renderConfigSheet() {
   const jsonText = JSON.stringify(exportSaveData());
+  const isFs = Boolean(document.fullscreenElement);
   openSheet(`
     <div class="sheet-head">
       <h3 style="margin: 0;">Ajustes</h3>
@@ -1929,6 +2037,7 @@ function renderConfigSheet() {
     </div>
     <div class="control-row">
       <button class="btn-secondary" id="enableCompassBtn" title="Gira la flecha según hacia dónde apunta tu móvil">🧭 Brújula del móvil</button>
+      <button class="btn-secondary" id="fullscreenBtn">${isFs ? "🗗 Salir pantalla completa" : "⛶ Pantalla completa"}</button>
       <button class="btn-secondary" id="resetSaveBtn">Borrar partida</button>
     </div>
 
@@ -1972,6 +2081,10 @@ function renderConfigSheet() {
   };
   document.getElementById("enableCompassBtn").onclick = () => {
     enableDeviceCompass();
+  };
+  document.getElementById("fullscreenBtn").onclick = async () => {
+    await toggleFullscreenMode();
+    renderConfigSheet();
   };
   document.getElementById("pickJsonFileBtn").onclick = () => {
     document.getElementById("jsonFileInput").click();
@@ -2058,6 +2171,8 @@ function renderConfigSheet() {
     state.unlockedPointerIds = ["compass_gold"];
     state.lastEasterKey = null;
     state.lastDiceRollAt = 0;
+    state.lastAmbushAt = 0;
+    state.ambushesWonCount = 0;
     state.snapToOsm = true;
     state.filterPoorGps = true;
     state.smoothMarker = true;
@@ -2073,6 +2188,7 @@ function renderConfigSheet() {
     state.missions = defaultMissions();
     ensureSupplyPostsAround(state.lat, state.lon);
     renderTerritories();
+    renderMemories();
     updateHud();
     renderConfigSheet();
     showToast("Partida reiniciada");
@@ -2232,7 +2348,9 @@ document.getElementById("centerBtn").addEventListener("click", () => {
 
 function triggerDiceRespawn(forcePay = false) {
   const now = Date.now();
-  const remMs = Math.max(0, DICE_COOLDOWN_MS - (now - (state.lastDiceRollAt || 0)));
+  const relicDiceRed = (getRelicBonuses().diceSecReduction || 0) * 1000;
+  const effectiveCooldown = Math.max(15000, DICE_COOLDOWN_MS - relicDiceRed);
+  const remMs = Math.max(0, effectiveCooldown - (now - (state.lastDiceRollAt || 0)));
   if (remMs > 0 && !forcePay) {
     const remSec = Math.ceil(remMs / 1000);
     openSheet(`

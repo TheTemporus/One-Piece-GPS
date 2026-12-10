@@ -4,11 +4,13 @@ export const BASE_RADIUS_METERS = 35;
 export const AUTO_SPAWN_INTERVAL_MS = 5 * 60 * 1000;
 export const MAX_ACTIVE_NODES = 16;
 export const MAX_MEMORY_BASE = 250;
+export const MAX_TERRITORIES = 500;
 export const POI_MATCH_METERS = 180;
 export const SUPPLY_COOLDOWN_MS = 15 * 60 * 1000;
 export const WEATHER_ROTATION_MS = 20 * 60 * 1000;
 export const DICE_COOLDOWN_MS = 45 * 1000;
 export const DICE_FORCE_COST = 60;
+export const AMBUSH_COOLDOWN_MS = 3 * 60 * 1000;
 
 export const LOGPOSE_MODES = {
   auto: "Más cercano",
@@ -250,7 +252,6 @@ export const GPS_POINTER_STYLES = [
   { id: "void_eclipse", name: "Eclipse del Poneglyph", emoji: "🌑", color: "#a855f7", glow: "0 0 22px rgba(168,85,247,0.95)", ringColor: "#fde047", shape: "sunburst", rarity: "Mítica", starter: false, dropChance: 0.10, desc: "Anillo oscuro con corona dorada de leyenda." }
 ];
 
-
 export const UNIFIED_TITLES_AND_ACHIEVEMENTS = [
   {
     id: "ut_grumete",
@@ -349,6 +350,7 @@ export const state = {
   accuracy: null,
   bestAccuracy: null,
   hasRealGps: false,
+  gpsWarningText: "",
   deviceHeading: null,
   compassActive: false,
   berries: 300,
@@ -407,12 +409,12 @@ export const state = {
   pointerStyleId: "compass_gold",
   unlockedPointerIds: ["compass_gold"],
   lastEasterKey: null,
-  lastDiceRollAt: 0
+  lastDiceRollAt: 0,
+  lastAmbushAt: 0,
+  ambushesWonCount: 0
 };
 
-
 export const DEVIL_FRUIT_CATALOG = [
-  // Paramecia clásicas y de ruta
   { id: "df_gomu", name: "Gomu Gomu no Mi", rarity: "Mítica", emoji: "👒", sources: ["wood", "silver", "gold", "cursed", "enemy"], chance: 0.14, perk: "Estira la suerte del capitán como si fuera goma" },
   { id: "df_bara", name: "Bara Bara no Mi", rarity: "Común", emoji: "🤡", sources: ["wood", "silver", "enemy"], chance: 0.24, perk: "Separa piezas y evita cortes tontos" },
   { id: "df_sube", name: "Sube Sube no Mi", rarity: "Común", emoji: "🏋️", sources: ["wood", "silver"], chance: 0.24, perk: "Suaviza los movimientos del capitán" },
@@ -433,8 +435,6 @@ export const DEVIL_FRUIT_CATALOG = [
   { id: "df_zushi", name: "Zushi Zushi no Mi", rarity: "Épica", emoji: "☄️", sources: ["gold", "cursed", "enemy"], chance: 0.15, perk: "Llama meteoritos con gravedad pura" },
   { id: "df_gura", name: "Gura Gura no Mi", rarity: "Mítica", emoji: "🌊", sources: ["gold", "cursed", "enemy"], chance: 0.12, perk: "Hace temblar los cimientos del mar" },
   { id: "df_uta", name: "Uta Uta no Mi", rarity: "Legendaria", emoji: "🎶", sources: ["gold", "cursed"], chance: 0.13, perk: "Pone banda sonora épica a cada saqueo" },
-
-  // Logia icónicas
   { id: "df_moku", name: "Moku Moku no Mi", rarity: "Rara", emoji: "💨", sources: ["silver", "enemy"], chance: 0.19, perk: "Deja humo tras escapar de apuros" },
   { id: "df_suna", name: "Suna Suna no Mi", rarity: "Rara", emoji: "🏜️", sources: ["silver", "gold"], chance: 0.19, perk: "Levanta polvareda en caletas secas" },
   { id: "df_mera", name: "Mera Mera no Mi", rarity: "Épica", emoji: "🔥", sources: ["gold", "cursed", "enemy"], chance: 0.18, perk: "Enciende el botín con fuego de Logia" },
@@ -443,8 +443,6 @@ export const DEVIL_FRUIT_CATALOG = [
   { id: "df_pika", name: "Pika Pika no Mi", rarity: "Épica", emoji: "✨", sources: ["gold", "cursed", "enemy"], chance: 0.16, perk: "Se mueve a la velocidad de la luz" },
   { id: "df_magu", name: "Magu Magu no Mi", rarity: "Épica", emoji: "🌋", sources: ["gold", "cursed", "enemy"], chance: 0.15, perk: "Derrite hasta las cadenas de la Marina" },
   { id: "df_yami", name: "Yami Yami no Mi", rarity: "Mítica", emoji: "🌑", sources: ["gold", "cursed", "enemy"], chance: 0.12, perk: "Absorbe sombras y tenta a la suerte" },
-
-  // Zoan y Zoan Míticas
   { id: "df_ushi", name: "Ushi Ushi no Mi: Bisonte", rarity: "Común", emoji: "🐃", sources: ["wood", "silver", "enemy"], chance: 0.22, perk: "Carga frontal sin mirar atrás" },
   { id: "df_tori_fenix", name: "Tori Tori no Mi: Fénix", rarity: "Mítica", emoji: "🔥🐦", sources: ["gold", "cursed", "enemy"], chance: 0.12, perk: "Llama azul que renace tras cada golpe" },
   { id: "df_inu_okuchi", name: "Inu Inu no Mi: Okuchi no Makami", rarity: "Mítica", emoji: "🐺", sources: ["gold", "cursed", "enemy"], chance: 0.11, perk: "Guardián místico de Wano y sus cofres" },
@@ -525,7 +523,6 @@ export function getWantedTier(score = state.wantedScore) {
   return current;
 }
 
-
 export function getDevilFruitBonuses(chest = null) {
   const owned = Array.isArray(state.devilFruits) ? state.devilFruits : [];
   if (!owned.length) {
@@ -563,7 +560,6 @@ export function getDevilFruitBonuses(chest = null) {
     }
   }
 
-  // Curva exigente para 32 frutas: aporta poco a poco sin regalar ventajas desmedidas
   const scaledLoot = rawLoot <= 16 ? rawLoot * 0.8 : 12.8 + (rawLoot - 16) * 0.5;
   const totalLootPct = Math.min(36, Math.round((scaledLoot + Math.min(7, matchBonusPct * 0.7)) * 10) / 10);
   const penaltyReductionPct = Math.min(22, Math.round(rawPen * 0.75 * 10) / 10);
@@ -650,7 +646,7 @@ export function getActiveOpenRadius() {
 
 export function exportSaveData() {
   return {
-    version: 12,
+    version: 13,
     berries: state.berries,
     openedCount: state.openedCount,
     enemiesWonCount: state.enemiesWonCount,
@@ -699,7 +695,9 @@ export function exportSaveData() {
     equippedTitleId: state.equippedTitleId || "ut_grumete",
     pointerStyleId: state.pointerStyleId || "compass_gold",
     unlockedPointerIds: Array.isArray(state.unlockedPointerIds) && state.unlockedPointerIds.length ? state.unlockedPointerIds : ["compass_gold"],
-    lastDiceRollAt: state.lastDiceRollAt || 0
+    lastDiceRollAt: state.lastDiceRollAt || 0,
+    lastAmbushAt: state.lastAmbushAt || 0,
+    ambushesWonCount: state.ambushesWonCount || 0
   };
 }
 
@@ -756,6 +754,8 @@ export function applyLoadedSave(p) {
   if (typeof p.pointerStyleId === "string") state.pointerStyleId = p.pointerStyleId;
   if (Array.isArray(p.unlockedPointerIds) && p.unlockedPointerIds.length) state.unlockedPointerIds = Array.from(new Set(["compass_gold", ...p.unlockedPointerIds]));
   if (typeof p.lastDiceRollAt === "number") state.lastDiceRollAt = p.lastDiceRollAt;
+  if (typeof p.lastAmbushAt === "number") state.lastAmbushAt = p.lastAmbushAt;
+  if (typeof p.ambushesWonCount === "number") state.ambushesWonCount = p.ambushesWonCount;
   state.bestStreak = Math.max(state.bestStreak || 0, state.streakCount || 0);
   syncDailyTracker();
   rotateSeaWeatherIfNeeded();

@@ -25,21 +25,33 @@ export function clearActiveMinigame() {
   activeCleanups = [];
 }
 
+function getRankTier(chest) {
+  const rarityId = chest?.rarity?.id || "wood";
+  if (rarityId === "cursed") return 3;
+  if (rarityId === "gold") return 2;
+  if (rarityId === "silver") return 1;
+  return 0;
+}
+
 function getDifficultyConfig(chest) {
   const isEnemy = chest?.rarity?.kind === "enemy";
-  const isHard = isEnemy || chest?.rarity?.id === "cursed" || chest?.rarity?.id === "gold";
+  const isAmbush = Boolean(chest?.isAmbush);
+  const tier = getRankTier(chest);
+  const hardScale = (isEnemy ? 1 : 0) + (isAmbush ? 1 : 0) + tier;
   return {
     isEnemy,
-    isHard,
-    pulseStep: isHard ? 3.4 : 2.6,
-    blitzSeconds: isHard ? 5 : 6,
-    lockSeconds: isHard ? 5 : 6,
-    huntSeconds: isHard ? 5 : 6,
-    huntTargetHits: isHard ? 4 : 3,
-    cannonSpeed: isHard ? 2.7 : 2.0,
-    reflexSeconds: isHard ? 5 : 6,
-    reflexTargetHits: isHard ? 6 : 5,
-    mineGoal: isHard ? 4 : 3
+    isAmbush,
+    tier,
+    isHard: hardScale >= 2,
+    pulseStep: 2.2 + hardScale * 0.45,
+    blitzSeconds: Math.max(4, 7 - Math.floor(hardScale * 0.7)),
+    lockSeconds: Math.max(4, 7 - Math.floor(hardScale * 0.7)),
+    huntSeconds: Math.max(4, 7 - Math.floor(hardScale * 0.7)),
+    huntTargetHits: Math.min(5, 2 + Math.floor((hardScale + 1) / 2)),
+    cannonSpeed: 1.8 + hardScale * 0.35,
+    reflexSeconds: Math.max(4, 7 - Math.floor(hardScale * 0.7)),
+    reflexTargetHits: Math.min(7, 4 + Math.floor((hardScale + 1) / 2)),
+    mineGoal: Math.min(5, 2 + Math.floor((hardScale + 1) / 2))
   };
 }
 
@@ -230,7 +242,8 @@ const MINIGAMES = {
         { id: "skull", glyph: "💀", name: "Calavera" },
         { id: "meat", glyph: "🍖", name: "Carne" }
       ];
-      const seq = Array.from({ length: 3 }, () => symbols[Math.floor(Math.random() * symbols.length)]);
+      const seqLen = cfg.tier >= 2 ? 4 : 3;
+      const seq = Array.from({ length: seqLen }, () => symbols[Math.floor(Math.random() * symbols.length)]);
       let stepIdx = 0;
       let timeLeft = cfg.lockSeconds;
       let resolved = false;
@@ -337,7 +350,7 @@ const MINIGAMES = {
           if (resolved) return;
           activeCell = (activeCell + 1 + Math.floor(Math.random() * 7)) % 9;
           paintBoard();
-        }, 720),
+        }, cfg.isHard ? 580 : 740),
         "interval"
       );
 
@@ -628,16 +641,29 @@ const MINIGAMES = {
   }
 };
 
+const ENEMY_MINIGAME_POOL = ["duel", "pulse", "cannon_charge", "reflex_burst", "lookout_hunt"];
+const CHEST_MINIGAME_BY_RANK = {
+  wood: ["blitz", "barrel_shell", "lockpick"],
+  silver: ["lockpick", "blitz", "hidden_mines", "barrel_shell"],
+  gold: ["hidden_mines", "lockpick", "pulse", "blitz"],
+  cursed: ["hidden_mines", "cannon_charge", "reflex_burst", "lockpick"]
+};
+
 export function startRandomMinigame(chest, { openSheet, closeSheet, finalizeEncounter, showToast }) {
   clearActiveMinigame();
-  const keys = Object.keys(MINIGAMES);
-  const pickedKey = keys[Math.floor(Math.random() * keys.length)];
+  const isEnemy = chest.rarity.kind === "enemy" || Boolean(chest.isAmbush);
+  const pool = isEnemy
+    ? ENEMY_MINIGAME_POOL
+    : (CHEST_MINIGAME_BY_RANK[chest.rarity.id] || CHEST_MINIGAME_BY_RANK.wood);
+  const pickedKey = pool[Math.floor(Math.random() * pool.length)];
   const game = MINIGAMES[pickedKey];
 
-  const isEnemy = chest.rarity.kind === "enemy";
-  const headerNote = isEnemy
-    ? `Enfrentamiento contra <strong>${chest.title}</strong> (${chest.rarity.emoji})`
-    : `Abriendo <strong>${chest.title}</strong> · ${chest.rarity.name}`;
+  const rankLabel = chest.rarity.name || "Encuentro";
+  const headerNote = chest.isAmbush
+    ? `⚠️ <strong>¡EMBOSCADA!</strong> · ${chest.title} (${rankLabel})`
+    : (isEnemy
+        ? `Enfrentamiento contra <strong>${chest.title}</strong> (${chest.rarity.emoji} · ${rankLabel})`
+        : `Abriendo <strong>${chest.title}</strong> · ${rankLabel}`);
 
   const cancel = () => {
     clearActiveMinigame();

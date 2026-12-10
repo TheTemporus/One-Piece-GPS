@@ -140,3 +140,19 @@ export function findNearbyLandmarkWithCustom(lat, lon, customLandmarks = []) {
   }
   return best;
 }
+
+export function resolvePlaceLabel(lat, lon, customLandmarks = [], territories = []) {
+  if (typeof lat !== "number" || typeof lon !== "number") {
+    return { placeName: "Ubicación sin registrar", coordsText: "Sin coordenadas" };
+  }
+  const coordsText = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+  const landmark = findNearbyLandmarkWithCustom(lat, lon, customLandmarks);
+  if (landmark?.name) {
+    return { placeName: `${landmark.name} (${landmark.dist} m)`, coordsText };
+  }
+  const nearTerr = (territories || []).find(t => typeof t.lat === "number" && typeof t.lon === "number" && distanceMeters(lat, lon, t.lat, t.lon) <= 180);
+  if (nearTerr?.name) {
+    return { placeName: `Cerca de ${nearTerr.name}`, coordsText };
+  }
+  return { placeName: `Coordenadas ${coordsText}`, coordsText };
+}
