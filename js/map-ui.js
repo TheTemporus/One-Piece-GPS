@@ -1,0 +1,969 @@
+import {
+  GPS_POINTER_STYLES,
+  LOGPOSE_MODES,
+  getActiveOpenRadius,
+  getActivePointerStyle,
+  getEquippedTitleObj,
+  getLocalDayKey,
+  getSevenDayCycleInfo,
+  getTerritoryRadiusForLevel,
+  getWantedTier,
+  hasCrewPerk,
+  getRelicBonuses,
+  saveProgress,
+  state
+} from "./state.js";
+import {
+  bearingDegrees,
+  distanceMeters,
+  ensureLandmarksCached,
+  resolvePlaceLabel
+} from "./geo.js";
+import {
+  formatRemainingMs,
+  getBuffDetailText,
+  getCurrentWeatherObj,
+  isSheetOpen,
+  openSheet,
+  playFeedback,
+  registerUiCoreHooks,
+  setCurrentActiveTab,
+  setGpsWarning,
+  showMapPointBuffsSheet,
+  showToast,
+  showWantedAndProfileSheet,
+  syncDockActiveState,
+  syncWeatherVisualEffects,
+  updateGpsWarningBanner
+} from "./ui-core.js";
+
+let baseArrowDeg = 0;
+let currentWobbleAmp = 0;
+let mapLongPressTimer = null;
+let mapLongPressFired = false;
+let lastRangeAlertKey = "";
+let showMemoryPins = true;
+let memoryFilterMode = "all";
+
+let onGetDiceRemainingMs = () => 0;
+let onGetFilteredChests = () => (state.chests || []).filter(c => !c.opened);
+let onOpenChest = () => {};
+let onOpenSupplyPostModal = () => {};
+let onFinalizeEncounter = () => {};
+let onGenerateChests = () => {};
+let onEnsureSupplyPostsAround = () => {};
+let onGetSupplyRemainingMs = () => 0;
+let onGetTerritoryDisplayName = t => (t?.customName && t.customName.trim()) ? t.customName.trim() : (t?.name || "Territorio");
+
+export function registerMapUiHooks(hooks = {}) {
+  if (typeof hooks.onGetDiceRemainingMs === "function") onGetDiceRemainingMs = hooks.onGetDiceRemainingMs;
+  if (typeof hooks.onGetFilteredChests === "function") onGetFilteredChests = hooks.onGetFilteredChests;
+  if (typeof hooks.onOpenChest === "function") onOpenChest = hooks.onOpenChest;
+  if (typeof hooks.onOpenSupplyPostModal === "function") onOpenSupplyPostModal = hooks.onOpenSupplyPostModal;
+  if (typeof hooks.onFinalizeEncounter === "function") onFinalizeEncounter = hooks.onFinalizeEncounter;
+  if (typeof hooks.onGenerateChests === "function") onGenerateChests = hooks.onGenerateChests;
+  if (typeof hooks.onEnsureSupplyPostsAround === "function") onEnsureSupplyPostsAround = hooks.onEnsureSupplyPostsAround;
+  if (typeof hooks.onGetSupplyRemainingMs === "function") onGetSupplyRemainingMs = hooks.onGetSupplyRemainingMs;
+  if (typeof hooks.onGetTerritoryDisplayName === "function") onGetTerritoryDisplayName = hooks.onGetTerritoryDisplayName;
+}
+
+export function getShowMemoryPins() {
+  return showMemoryPins;
+}
+
+export function setShowMemoryPins(val) {
+  showMemoryPins = Boolean(val);
+}
+
+export function getMemoryFilterMode() {
+  return memoryFilterMode;
+}
+
+export function setMemoryFilterMode(mode) {
+  memoryFilterMode = mode;
+}
+
+export function getTerritoryReachBonus() {
+  const list = state.territories || [];
+  for (const t of list) {
+    if (typeof t.lat !== "number" || typeof t.lon !== "number") continue;
+    const rad = t.radius || getTerritoryRadiusForLevel(t.level || 1);
+    if (distanceMeters(state.lat, state.lon, t.lat, t.lon) <= rad) {
+      return 22;
+    }
+  }
+  return 0;
+}
+
+export function syncMapFloatingButtons(nowTs = Date.now()) {
+  const respawnBtn = document.getElementById("respawnBtn");
+  const centerBtn = document.getElementById("centerBtn");
+
+  if (centerBtn) {
+    centerBtn.classList.remove("is-hidden");
+    centerBtn.style.display = "";
+    centerBtn.style.visibility = "visible";
+    centerBtn.style.opacity = "1";
+  }
+
+  if (!respawnBtn) return;
+  const remainingMs = onGetDiceRemainingMs(nowTs);
+  const onCooldown = remainingMs > 0;
+
+  // Cuando el dado está en cooldown no debe mostrarse
+  const shouldHideDice = onCooldown;
+  respawnBtn.classList.toggle("is-hidden", shouldHideDice);
+  respawnBtn.classList.toggle("is-cooldown", onCooldown);
+  respawnBtn.style.display = shouldHideDice ? "none" : "";
+  respawnBtn.style.visibility = shouldHideDice ? "hidden" : "visible";
+  respawnBtn.style.opacity = shouldHideDice ? "0" : "1";
+  respawnBtn.disabled = onCooldown;
+  respawnBtn.setAttribute("aria-disabled", onCooldown ? "true" : "false");
+  respawnBtn.title = onCooldown
+    ? `Dado en enfriamiento: ${formatRemainingMs(remainingMs)} restantes`
+    : "Tirar dado para regenerar encuentros";
+}
+
+export function syncDiceVisibility(nowTs = Date.now()) {
+  syncMapFloatingButtons(nowTs);
+}
+
+export function isPointerUnlocked(styleId) {
+  if (styleId === "compass_gold") return true;
+  const unlocked = Array.isArray(state.unlockedPointerIds) ? state.unlockedPointerIds : ["compass_gold"];
+  return unlocked.includes(styleId);
+}
+
+export function tryUnlockPointerFromTreasure(chest) {
+  if (!chest || chest.rarity?.kind === "enemy") return "";
+  if (!Array.isArray(state.unlockedPointerIds)) state.unlockedPointerIds = ["compass_gold"];
+  const candidates = GPS_POINTER_STYLES.filter(ps => !ps.starter && !isPointerUnlocked(ps.id));
+  if (!candidates.length) return "";
+
+  const rarityBoost = chest.rarity?.id === "cursed" ? 1.45 : (chest.rarity?.id === "gold" ? 1.3 : (chest.rarity?.id === "silver" ? 1.05 : 0.85));
+  const shuffled = [...candidates].sort(() => Math.random() - 0.5);
+  for (const cand of shuffled) {
+    const chance = Math.min(0.65, (cand.dropChance || 0.15) * rarityBoost);
+    if (Math.random() < chance) {
+      state.unlockedPointerIds.push(cand.id);
+      if (!state.pointerStyleId || state.pointerStyleId === "compass_gold") {
+        state.pointerStyleId = cand.id;
+        applyPointerVisualStyle();
+      }
+      return ` · 🎯 ¡Nuevo puntero GPS en tesoro: ${cand.emoji} ${cand.name}!`;
+    }
+  }
+  return "";
+}
+
+export function applyPointerVisualStyle() {
+  const st = getActivePointerStyle();
+  const markerRoot = typeof playerMarker !== "undefined" && playerMarker ? playerMarker.getElement() : null;
+  const el = markerRoot?.querySelector(".player-marker");
+  if (el) {
+    el.style.setProperty("--pointer-color", st.color);
+    el.style.setProperty("--pointer-glow", st.glow);
+    el.style.setProperty("--pointer-ring", st.ringColor || "#ffffff");
+    el.className = `player-marker shape-${st.shape || "circle"}`;
+    el.innerHTML = `<span>${st.emoji}</span>`;
+  }
+  const arrowEl = document.getElementById("compassArrow");
+  if (arrowEl) {
+    arrowEl.style.color = st.color;
+  }
+}
+
+export const map = L.map("map", { zoomControl: false }).setView([state.lat, state.lon], 16);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19,
+  attribution: "&copy; OpenStreetMap"
+}).addTo(map);
+
+const playerIcon = L.divIcon({
+  className: "",
+  html: '<div class="player-marker"></div>',
+  iconSize: [24, 24],
+  iconAnchor: [12, 12]
+});
+export const playerMarker = L.marker([state.lat, state.lon], { icon: playerIcon, interactive: false }).addTo(map);
+
+export const openRadiusCircle = L.circle([state.lat, state.lon], {
+  radius: getActiveOpenRadius(),
+  color: "#38bdf8",
+  fillColor: "#38bdf8",
+  fillOpacity: 0.1,
+  weight: 1.5,
+  interactive: false
+}).addTo(map);
+
+export const accuracyCircle = L.circle([state.lat, state.lon], {
+  radius: 0,
+  color: "#fbbf24",
+  fillColor: "#fbbf24",
+  fillOpacity: 0.05,
+  weight: 1,
+  dashArray: "4 4",
+  interactive: false
+}).addTo(map);
+
+const targetRouteLine = L.polyline([], {
+  color: "#fbbf24",
+  weight: 3,
+  opacity: 0.78,
+  dashArray: "7 8",
+  interactive: false
+}).addTo(map);
+
+const dailyRouteLine = L.polyline([], {
+  color: "#38bdf8",
+  weight: 3,
+  opacity: 0.65,
+  interactive: false
+}).addTo(map);
+
+const territoryLayerGroup = L.layerGroup().addTo(map);
+const memoryLayerGroup = L.layerGroup().addTo(map);
+const supplyLayerGroup = L.layerGroup().addTo(map);
+const chestLayerGroup = L.layerGroup().addTo(map);
+const localRadarLayerGroup = L.layerGroup().addTo(map);
+
+map.on("click", e => {
+  if (mapLongPressFired) {
+    mapLongPressFired = false;
+    return;
+  }
+  if (!e?.latlng) return;
+  showMapPointBuffsSheet(e.latlng.lat, e.latlng.lng);
+});
+
+map.on("mousedown", e => {
+  if (!e?.latlng) return;
+  clearTimeout(mapLongPressTimer);
+  mapLongPressFired = false;
+  mapLongPressTimer = setTimeout(() => {
+    mapLongPressFired = true;
+    handleMapLongPress(e.latlng.lat, e.latlng.lng);
+  }, 550);
+});
+
+map.on("mouseup dragstart zoomstart", () => {
+  clearTimeout(mapLongPressTimer);
+});
+
+map.getContainer().addEventListener("touchstart", e => {
+  if (!e.touches || e.touches.length !== 1) return;
+  const t = e.touches[0];
+  clearTimeout(mapLongPressTimer);
+  mapLongPressFired = false;
+  mapLongPressTimer = setTimeout(() => {
+    const ll = map.containerPointToLatLng([t.clientX - map.getContainer().getBoundingClientRect().left, t.clientY - map.getContainer().getBoundingClientRect().top]);
+    if (ll) {
+      mapLongPressFired = true;
+      handleMapLongPress(ll.lat, ll.lng);
+    }
+  }, 550);
+}, { passive: true });
+
+map.getContainer().addEventListener("touchmove", () => {
+  clearTimeout(mapLongPressTimer);
+}, { passive: true });
+
+map.getContainer().addEventListener("touchend", () => {
+  clearTimeout(mapLongPressTimer);
+}, { passive: true });
+
+export function handleMapLongPress(lat, lon) {
+  const radarActive = Boolean(state.localRadarActiveUntil && Date.now() < state.localRadarActiveUntil);
+  if (!radarActive) {
+    showToast("📡 Mantener pulsado en el mapa requiere tener activo el Radar Local de Caleta (comprable en Tienda/Equipo)");
+    return;
+  }
+  state.localRadarCenter = { lat, lon };
+  state.localRadarRadius = 95;
+  localRadarLayerGroup.clearLayers();
+  L.circle([lat, lon], {
+    radius: 95,
+    color: "#38bdf8",
+    fillColor: "#38bdf8",
+    fillOpacity: 0.14,
+    weight: 2,
+    dashArray: "6 5",
+    interactive: false
+  }).addTo(localRadarLayerGroup);
+
+  const nearbyTreasures = (state.chests || []).filter(
+    c => !c.opened && c.rarity?.kind !== "enemy" && distanceMeters(lat, lon, c.lat, c.lon) <= 95
+  );
+  if (!nearbyTreasures.length) {
+    showToast("📡 Escaneo local (95 m): no hay tesoros dentro de este radio");
+    return;
+  }
+
+  const rowsHtml = nearbyTreasures.map(c => {
+    const d = Math.round(distanceMeters(lat, lon, c.lat, c.lon));
+    return `
+      <div class="card-row">
+        <div>
+          <div class="card-title">${c.rarity.emoji} ${c.title}</div>
+          <div class="card-sub">${c.rarity.name} · A ${d} m del centro del radar</div>
+        </div>
+        <button class="btn-gold" onclick="collectTreasureFromLocalRadar('${c.id}')">Recoger</button>
+      </div>
+    `;
+  }).join("");
+
+  openSheet(`
+    <div class="sheet-head">
+      <h3 style="margin:0;">📡 Radar Local de Caleta (95 m)</h3>
+      <button class="close-btn" onclick="closeSheet()">✕</button>
+    </div>
+    <div class="card-sub" style="margin-top:0;margin-bottom:10px;">
+      Tesoros detectados dentro del radio de 95 m: <strong>${nearbyTreasures.length}</strong>
+    </div>
+    ${rowsHtml}
+  `);
+}
+
+export function collectTreasureFromLocalRadar(chestId) {
+  const chest = (state.chests || []).find(c => c.id === chestId && !c.opened);
+  if (!chest) return;
+  closeSheet();
+  onFinalizeEncounter(chest, true, "Recogido mediante Radar Local");
+}
+
+export function renderDailyRoute() {
+  if (!state.showDailyRoute) {
+    dailyRouteLine.setLatLngs([]);
+    return;
+  }
+  const todayKey = getLocalDayKey();
+  if (state.dailyRouteDay !== todayKey) {
+    state.dailyRouteDay = todayKey;
+    state.dailyRoutePoints = [];
+  }
+  const pts = (state.dailyRoutePoints || []).filter(p => typeof p.lat === "number" && typeof p.lon === "number");
+  dailyRouteLine.setLatLngs(pts.map(p => [p.lat, p.lon]));
+}
+
+export function recordDailyRoutePoint(lat, lon) {
+  const todayKey = getLocalDayKey();
+  if (state.dailyRouteDay !== todayKey) {
+    state.dailyRouteDay = todayKey;
+    state.dailyRoutePoints = [];
+  }
+  if (!Array.isArray(state.dailyRoutePoints)) state.dailyRoutePoints = [];
+  const last = state.dailyRoutePoints[state.dailyRoutePoints.length - 1];
+  if (!last || distanceMeters(last.lat, last.lon, lat, lon) >= 6) {
+    state.dailyRoutePoints.push({ lat, lon, at: Date.now() });
+    if (state.dailyRoutePoints.length > 600) {
+      state.dailyRoutePoints = state.dailyRoutePoints.slice(-600);
+    }
+  }
+  renderDailyRoute();
+}
+
+export function openClassicRadarModal() {
+  const openItems = (state.chests || []).filter(c => !c.opened).map(c => ({
+    id: c.id,
+    kind: c.rarity?.kind === "enemy" ? "Enemigo" : "Tesoro",
+    glyph: c.chainMeta ? "🗺️" : c.rarity.emoji,
+    title: c.title,
+    sub: c.rarity.name,
+    lat: c.lat,
+    lon: c.lon,
+    dist: Math.round(distanceMeters(state.lat, state.lon, c.lat, c.lon)),
+    selectAction: `selectRadarTarget('${c.id}', ${c.lat}, ${c.lon})`
+  }));
+
+  const stopItems = (state.supplyPosts || []).map(p => ({
+    id: p.id,
+    kind: "Encuentro / Faro",
+    glyph: p.emoji || "⚓",
+    title: p.name,
+    sub: "Punto de encuentro y suministros",
+    lat: p.lat,
+    lon: p.lon,
+    dist: Math.round(distanceMeters(state.lat, state.lon, p.lat, p.lon)),
+    selectAction: `selectRadarStop('${p.id}', ${p.lat}, ${p.lon})`
+  }));
+
+  const all = [...openItems, ...stopItems].sort((a, b) => a.dist - b.dist);
+
+  openSheet(`
+    <div class="sheet-head">
+      <h3 style="margin:0;">📡 Radar Clásico (${all.length})</h3>
+      <button class="close-btn" onclick="closeSheet()">✕</button>
+    </div>
+    <div class="card-sub" style="margin-top:0;margin-bottom:10px;">
+      Tesoros, enemigos y puntos de encuentro ordenados por distancia:
+    </div>
+    ${all.length
+      ? all.map(item => `
+          <div class="card-row">
+            <div>
+              <div class="card-title">${item.glyph} ${item.title} <span class="badge badge-silver">${item.kind}</span></div>
+              <div class="card-sub">${item.sub} · Distancia: <strong>${item.dist} m</strong></div>
+            </div>
+            <button class="btn-gold" onclick="${item.selectAction}">Seleccionar</button>
+          </div>
+        `).join("")
+      : `<p class="card-sub">No hay objetivos ni encuentros activos ahora mismo.</p>`
+    }
+  `);
+}
+
+export function selectRadarTarget(chestId, lat, lon) {
+  state.selectedChestId = chestId;
+  saveProgress();
+  updateHud();
+  closeSheet();
+  map.setView([lat, lon], 17);
+  showToast("🎯 Objetivo seleccionado en el Log Pose");
+}
+
+export function selectRadarStop(postId, lat, lon) {
+  closeSheet();
+  map.setView([lat, lon], 17);
+  onOpenSupplyPostModal(postId);
+}
+
+export function renderSupplyPosts() {
+  supplyLayerGroup.clearLayers();
+  for (const post of state.supplyPosts || []) {
+    const rem = onGetSupplyRemainingMs(post);
+    const ready = rem <= 0;
+    const stopGlyph = post.emoji || "⚓";
+    const icon = L.divIcon({
+      className: "",
+      html: `<div class="chest-marker" style="background:${ready ? "rgba(14,165,233,0.9)" : "rgba(71,85,105,0.75)"};border-color:${ready ? "#7dd3fc" : "#94a3b8"};">${ready ? stopGlyph : "⏳"}</div>`,
+      iconSize: [32, 32],
+      iconAnchor: [16, 16]
+    });
+    const m = L.marker([post.lat, post.lon], { icon }).addTo(supplyLayerGroup);
+    m.on("click", e => {
+      L.DomEvent.stopPropagation(e);
+      onOpenSupplyPostModal(post.id);
+    });
+  }
+}
+
+export function formatMemoryCoords(lat, lon) {
+  if (typeof lat !== "number" || typeof lon !== "number") return "Sin coordenadas guardadas";
+  return `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+}
+
+export function getMemoryPlaceText(item) {
+  if (!item) return "Sin ubicación";
+  if (item.placeName) return item.placeName;
+  if (item.highlightName) return item.highlightName;
+  if (typeof item.lat === "number" && typeof item.lon === "number") {
+    return resolvePlaceLabel(item.lat, item.lon, state.customLandmarks, state.territories).placeName;
+  }
+  return "Sin ubicación";
+}
+
+export function getFilteredMemories() {
+  const list = state.openedRecord || [];
+  if (memoryFilterMode === "pinned") return list.filter(x => Boolean(x.pinned));
+  if (memoryFilterMode === "landmark") return list.filter(x => Boolean(x.highlight || x.highlightName));
+  return list;
+}
+
+export function renderMemories() {
+  memoryLayerGroup.clearLayers();
+  if (!showMemoryPins) return;
+  const list = getFilteredMemories();
+  for (const item of list) {
+    if (typeof item.lat !== "number" || typeof item.lon !== "number") continue;
+    const whenStr = item.at
+      ? new Date(item.at).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+      : "Recuerdo";
+    const glowClass = item.pinned ? " pinned-glow" : (item.highlight ? " landmark-glow" : "");
+    const pinGlyph = item.pinned ? "📌" : (item.highlight ? "🏛️" : "📍");
+    const placeLine = `<br/><span style="color:#93c5fd;font-size:11px;">📌 ${getMemoryPlaceText(item)}</span>`;
+    const coordsLine = `<br/><span style="color:#cbd5e1;font-size:10.5px;">🌐 ${formatMemoryCoords(item.lat, item.lon)}</span>`;
+    const icon = L.divIcon({
+      className: "",
+      html: `<div class="memory-marker${glowClass}">${pinGlyph}</div>`,
+      iconSize: [28, 28],
+      iconAnchor: [14, 14]
+    });
+    L.marker([item.lat, item.lon], { icon })
+      .bindPopup(`<strong>${pinGlyph} ${item.title}</strong><br/><span style="font-size:12px;">${item.rarity || "Encuentro"} · ${whenStr}</span>${placeLine}${coordsLine}`)
+      .addTo(memoryLayerGroup);
+  }
+}
+
+export function focusMemoryLocation(idx) {
+  const item = (state.openedRecord || [])[idx];
+  if (!item || typeof item.lat !== "number" || typeof item.lon !== "number") {
+    showToast("Este recuerdo no tiene ubicación guardada");
+    return;
+  }
+  showMemoryPins = true;
+  renderMemories();
+  closeSheet();
+  map.setView([item.lat, item.lon], 17);
+  showToast(`📍 ${item.title} · ${getMemoryPlaceText(item)}`);
+}
+
+export function renderTerritories() {
+  territoryLayerGroup.clearLayers();
+  for (const t of state.territories || []) {
+    if (typeof t.lat !== "number" || typeof t.lon !== "number") continue;
+    const rad = t.radius || getTerritoryRadiusForLevel(t.level || 1);
+    const label = onGetTerritoryDisplayName(t);
+    const distKm = distanceMeters(state.lat, state.lon, t.lat, t.lon) / 1000;
+    const distTag = distKm >= 2 ? ` · ${Math.round(distKm)} km` : "";
+    L.circle([t.lat, t.lon], {
+      radius: rad,
+      color: "#10b981",
+      fillColor: "#10b981",
+      fillOpacity: 0.16,
+      weight: 2,
+      dashArray: "5 5",
+      interactive: false
+    })
+      .bindTooltip(`🏴‍☠️ ${label} (Nv.${t.level || 1} · ${rad}m · +${t.income || 25} 💰)${distTag}`, { direction: "top" })
+      .addTo(territoryLayerGroup);
+  }
+}
+
+export function focusTerritoryMarkerOnMap(terrId) {
+  const t = (state.territories || []).find(x => x.id === terrId);
+  if (!t || typeof t.lat !== "number" || typeof t.lon !== "number") return;
+  closeSheet();
+  map.setView([t.lat, t.lon], 17);
+  showToast(`📍 Marcador centrado en ${onGetTerritoryDisplayName(t)}`);
+}
+
+export function renderChests() {
+  chestLayerGroup.clearLayers();
+  for (const chest of onGetFilteredChests()) {
+    const isEnemy = chest.rarity?.kind === "enemy";
+    const glowClass =
+      chest.chainMeta ? " gold-glow" :
+      isEnemy ? " enemy-glow" :
+      chest.rarity.id === "gold" ? " gold-glow" :
+      chest.rarity.id === "cursed" ? " cursed-glow" : "";
+    const glyph = chest.chainMeta ? "🗺️" : chest.rarity.emoji;
+    const crewTitle = isEnemy ? (chest.ambushRaider || chest.rarity?.name || chest.title) : "";
+    const html = isEnemy
+      ? `<div class="enemy-map-pin"><span class="enemy-crew-label">${crewTitle}</span><div class="chest-marker${glowClass}">${glyph}</div></div>`
+      : `<div class="chest-marker${glowClass}">${glyph}</div>`;
+    const icon = L.divIcon({
+      className: "",
+      html,
+      iconSize: isEnemy ? [120, 48] : [34, 34],
+      iconAnchor: isEnemy ? [60, 28] : [17, 17]
+    });
+    const m = L.marker([chest.lat, chest.lon], { icon }).addTo(chestLayerGroup);
+    m.on("click", e => {
+      L.DomEvent.stopPropagation(e);
+      state.selectedChestId = chest.id;
+      updateHud();
+      showToast(`${isEnemy ? `${crewTitle} · ` : ""}${chest.title} · ${chest.rarity.name}`);
+    });
+  }
+}
+
+export function renderBuffs() {
+  const strip = document.getElementById("buffStrip");
+  if (!strip) return;
+  const wanted = getWantedTier();
+  const shields = state.inventory.shield || 0;
+  const magnets = (state.inventory.magnet || 0) + (state.magnetCharges || 0);
+  const terrCount = (state.territories || []).length;
+  const curWeather = getCurrentWeatherObj();
+  const cyc = getSevenDayCycleInfo();
+  const chips = [
+    { text: `${curWeather.emoji} ${curWeather.name}`, cls: "weather-tag", detailKey: "weather" },
+    { text: `📅 Día ${cyc.dayIndexInCycle + 1}/7 · ${state.dailyStreak}d`, cls: "gold-tag", detailKey: "cycle" },
+    { text: `${wanted.emoji} ${wanted.title}`, cls: "", detailKey: "title" },
+    { text: `🧲 x${magnets}`, cls: "shield-tag", detailKey: "magnet" }
+  ];
+  if (shields >= 1) chips.push({ text: `🛡️ x${shields}`, cls: "shield-tag", detailKey: "shield" });
+  if (terrCount > 0) chips.push({ text: `🏴‍☠️ ${terrCount} zonas`, cls: "", detailKey: "territories" });
+  if (state.activeChain) chips.push({ text: `🗺️ ${state.activeChain.step}/${state.activeChain.totalSteps}`, cls: "gold-tag", detailKey: "summary" });
+  if (state.streakCount > 0) chips.push({ text: `🔥 Racha ${state.streakCount}`, cls: "", detailKey: "cycle" });
+  if (state.doubleLootCharges > 0) chips.push({ text: `🍶 x2 (${state.doubleLootCharges})`, cls: "gold-tag", detailKey: "rum" });
+  if (state.frenzyCharges > 0) chips.push({ text: `🍖 +20% (${state.frenzyCharges})`, cls: "gold-tag", detailKey: "frenzy" });
+  if (state.localRadarActiveUntil && Date.now() < state.localRadarActiveUntil) chips.push({ text: `📡 Radar 95m`, cls: "shield-tag", detailKey: "local_radar" });
+  if (state.lootBonusPct > 0) chips.push({ text: `⚓ +${state.lootBonusPct}%`, cls: "", detailKey: "loot_up" });
+  strip.innerHTML = chips.map(c => `<span class="buff-tag ${c.cls}" data-detail-key="${c.detailKey}">${c.text}</span>`).join("");
+  strip.querySelectorAll("[data-detail-key]").forEach(el => {
+    el.onclick = () => {
+      showToast(getBuffDetailText(el.dataset.detailKey));
+    };
+  });
+}
+
+export function updateAccuracyBadge() {
+  const badge = document.getElementById("accBadge");
+  if (!badge) return;
+  if (!state.hasRealGps || typeof state.accuracy !== "number") {
+    badge.textContent = "SIM";
+    badge.className = "acc-ok";
+    return;
+  }
+  const acc = Math.round(state.accuracy);
+  badge.textContent = `±${acc}m`;
+  badge.className = acc <= state.maxPoorAccuracyMeters ? "acc-ok" : "acc-bad";
+}
+
+export function updateQuestAlertDot() {
+  const dot = document.getElementById("questDot");
+  if (!dot) return;
+  const todayKey = getLocalDayKey();
+  const hasClaimable = state.missions.some(m => !m.claimed && m.progress >= m.target);
+  const cyc = getSevenDayCycleInfo();
+  const todayCycleObj = cyc.days.find(d => d.dayKey === todayKey);
+  const dailyReady = Boolean(todayCycleObj && !todayCycleObj.claimed);
+  dot.classList.toggle("show", hasClaimable || dailyReady);
+}
+
+export function updateHud() {
+  const berriesEl = document.getElementById("berriesCount");
+  if (berriesEl) berriesEl.textContent = state.berries.toLocaleString("es-ES");
+  const gpsStatusEl = document.getElementById("gpsStatus");
+  if (gpsStatusEl) gpsStatusEl.textContent = state.hasRealGps ? "GPS" : "Prueba";
+  const titleObj = getEquippedTitleObj();
+  const wanted = getWantedTier();
+  const wantedHudEl = document.getElementById("wantedHudText");
+  if (wantedHudEl) wantedHudEl.textContent = titleObj.title;
+  const wantedChipEl = document.getElementById("wantedChip");
+  if (wantedChipEl) {
+    wantedChipEl.classList.remove("wanted-lv-0", "wanted-lv-1", "wanted-lv-2", "wanted-lv-3", "wanted-lv-4");
+    wantedChipEl.classList.add(`wanted-lv-${Math.min(4, Math.max(0, wanted.level || 0))}`);
+  }
+  updateAccuracyBadge();
+  updateGpsWarningBanner();
+  updateQuestAlertDot();
+  syncWeatherVisualEffects();
+  renderBuffs();
+  syncDiceVisibility();
+
+  const openChests = onGetFilteredChests();
+  const rank = { cursed: 5, gold: 4, enemy: 3, silver: 2, wood: 1 };
+  let target = openChests.find(c => c.id === state.selectedChestId);
+  if (!target && openChests.length > 0) {
+    if (state.logPoseMode === "hunt") {
+      const chainNodes = openChests.filter(c => Boolean(c.chainMeta));
+      const pool = chainNodes.length ? chainNodes : openChests;
+      target = pool[0];
+    } else if (state.logPoseMode === "valuable") {
+      target = openChests.reduce((best, curr) => {
+        const rb = rank[best.rarity.id] || 1;
+        const rc = rank[curr.rarity.id] || 1;
+        if (rc !== rb) return rc > rb ? curr : best;
+        return distanceMeters(state.lat, state.lon, curr.lat, curr.lon) <
+               distanceMeters(state.lat, state.lon, best.lat, best.lon) ? curr : best;
+      });
+    } else if (state.logPoseMode === "enemy") {
+      const enemies = openChests.filter(c => c.rarity.kind === "enemy");
+      const pool = enemies.length ? enemies : openChests;
+      target = pool.reduce((best, curr) =>
+        distanceMeters(state.lat, state.lon, curr.lat, curr.lon) <
+        distanceMeters(state.lat, state.lon, best.lat, best.lon) ? curr : best
+      );
+    } else {
+      target = openChests.reduce((best, curr) => {
+        const dCurr = distanceMeters(state.lat, state.lon, curr.lat, curr.lon);
+        const dBest = distanceMeters(state.lat, state.lon, best.lat, best.lon);
+        return dCurr < dBest ? curr : best;
+      });
+    }
+    state.selectedChestId = target.id;
+  }
+
+  const banner = document.getElementById("encounterBanner");
+  const encounterCard = document.getElementById("encounterCard");
+  const openRadius = getActiveOpenRadius();
+
+  if (!target) {
+    baseArrowDeg = 0;
+    currentWobbleAmp = 0;
+    const tName = document.getElementById("targetName");
+    const tDist = document.getElementById("targetDist");
+    const cArrow = document.getElementById("compassArrow");
+    if (tName) tName.textContent = "Sin objetivos activos";
+    if (tDist) tDist.textContent = "Pulsa 🎲 para generar más";
+    if (cArrow) cArrow.style.transform = "rotate(0deg)";
+    targetRouteLine.setLatLngs([]);
+    if (banner) banner.classList.remove("show");
+    return;
+  }
+
+  targetRouteLine.setLatLngs([[state.lat, state.lon], [target.lat, target.lon]]);
+  const activeWeatherStyle = getCurrentWeatherObj();
+  targetRouteLine.setStyle({
+    color:
+      target.chainMeta ? "#fbbf24" :
+      target.rarity.kind === "enemy" ? "#f87171" :
+      target.rarity.id === "cursed" ? "#c084fc" : (activeWeatherStyle.lineColor || "#38bdf8"),
+    dashArray: activeWeatherStyle.id === "storm" ? "4 7" : (activeWeatherStyle.id === "florian_fog" ? "2 9" : "7 8")
+  });
+
+  const dist = distanceMeters(state.lat, state.lon, target.lat, target.lon);
+  const brg = bearingDegrees(state.lat, state.lon, target.lat, target.lon);
+
+  let arrowDeg = brg - 180;
+  const headingEl = document.getElementById("headingModeLabel");
+  if (state.compassActive && typeof state.deviceHeading === "number") {
+    arrowDeg = ((brg - state.deviceHeading + 360) % 360) - 180;
+    if (headingEl) headingEl.textContent = "Brújula real";
+  } else {
+    if (headingEl) headingEl.textContent = "Rumbo mapa";
+  }
+  const weatherWobble = activeWeatherStyle.wobbleAmp || 0;
+  const sakeWobble = (state.sakeSipCount || 0) >= 3 ? 9 : 0;
+  baseArrowDeg = arrowDeg;
+  currentWobbleAmp = Math.max(weatherWobble, sakeWobble);
+  const liveDeg = currentWobbleAmp > 0
+    ? baseArrowDeg + Math.sin(Date.now() / 240) * currentWobbleAmp
+    : baseArrowDeg;
+
+  const sameLabel = target.title.trim().toLowerCase() === target.rarity.name.trim().toLowerCase();
+  const tName = document.getElementById("targetName");
+  const tDist = document.getElementById("targetDist");
+  const cArrow = document.getElementById("compassArrow");
+  if (tName) tName.textContent = sameLabel ? target.title : `${target.title} · ${target.rarity.name}`;
+  if (tDist) tDist.textContent = `${Math.round(dist)} m · Rumbo ${Math.round(brg)}°`;
+  if (cArrow) cArrow.style.transform = `rotate(${liveDeg}deg)`;
+
+  if (dist <= openRadius) {
+    const isEnemy = target.rarity.kind === "enemy";
+    const isCursed = target.rarity.id === "cursed";
+    if (encounterCard) {
+      encounterCard.classList.remove("enemy", "cursed");
+      if (isEnemy) encounterCard.classList.add("enemy");
+      else if (isCursed) encounterCard.classList.add("cursed");
+    }
+
+    const eTag = document.getElementById("encounterTag");
+    const nLabel = document.getElementById("nearbyChestLabel");
+    const oBtn = document.getElementById("openNearbyBtn");
+    if (eTag) eTag.textContent = isEnemy
+      ? "¡COMBATE A LA VISTA!"
+      : (isCursed ? "¡PELIGRO Y BOTÍN!" : "¡AL ALCANCE!");
+    if (nLabel) nLabel.textContent = `${target.title} (${Math.round(dist)} m)`;
+    if (oBtn) {
+      oBtn.textContent = isEnemy ? "Retar" : "Abrir";
+      oBtn.onclick = () => onOpenChest(target.id);
+    }
+    if (banner) banner.classList.add("show");
+    if (state.lastNearbyAlertId !== target.id) {
+      state.lastNearbyAlertId = target.id;
+      playFeedback("ping");
+    }
+    const alertKey = `in_${target.id}`;
+    if (lastRangeAlertKey !== alertKey) {
+      lastRangeAlertKey = alertKey;
+      showToast(`🎯 ¡Al alcance de ${target.title}! Pulsa Abrir/Retar o haz clic en el marcador`);
+    }
+  } else {
+    if (banner) banner.classList.remove("show");
+    if (state.lastNearbyAlertId === target.id) {
+      state.lastNearbyAlertId = null;
+    }
+    if (lastRangeAlertKey === `in_${target.id}`) {
+      lastRangeAlertKey = "";
+    }
+  }
+}
+
+export function applyPositionToMap(lat, lon, accMeters = null) {
+  playerMarker.setLatLng([lat, lon]);
+  openRadiusCircle.setLatLng([lat, lon]);
+  if (typeof accMeters === "number" && accMeters > 0) {
+    accuracyCircle.setLatLng([lat, lon]);
+    accuracyCircle.setRadius(Math.min(accMeters, 250));
+  } else {
+    accuracyCircle.setRadius(0);
+  }
+  recordDailyRoutePoint(lat, lon);
+  if (state.followCamera) {
+    map.panTo([lat, lon], { animate: state.smoothMarker, duration: 0.35 });
+  }
+}
+
+export function setPosition(lat, lon, real = false, accMeters = null) {
+  if (typeof lat !== "number" || typeof lon !== "number" || Number.isNaN(lat) || Number.isNaN(lon)) {
+    return;
+  }
+
+  if (real && typeof accMeters === "number") {
+    if (state.bestAccuracy === null || accMeters < state.bestAccuracy) {
+      state.bestAccuracy = accMeters;
+    }
+    const isPoor = accMeters > state.maxPoorAccuracyMeters;
+    if (isPoor) {
+      setGpsWarning(`Señal débil / ubicación por red o SIM (±${Math.round(accMeters)} m). Comprueba posición antes de reclamar.`);
+    } else {
+      setGpsWarning("");
+    }
+    if (
+      state.filterPoorGps &&
+      isPoor &&
+      state.bestAccuracy <= 40
+    ) {
+      state.accuracy = accMeters;
+      updateHud();
+      return;
+    }
+  } else if (!real) {
+    setGpsWarning("Sin señal GPS directa del móvil: usando ubicación de prueba/respaldo.");
+  }
+
+  const moved = distanceMeters(state.lat, state.lon, lat, lon);
+  if (real && state.hasRealGps && moved > 25000 && typeof accMeters === "number" && accMeters > state.maxPoorAccuracyMeters) {
+    setGpsWarning(`Salto brusco de ubicación (${Math.round(moved / 1000)} km · ±${Math.round(accMeters)} m). Posible error de red/SIM.`);
+  }
+
+  if (real && state.smoothMarker && moved < state.minMoveJitterMeters && state.hasRealGps) {
+    state.accuracy = accMeters;
+    accuracyCircle.setLatLng([state.lat, state.lon]);
+    if (typeof accMeters === "number") accuracyCircle.setRadius(Math.min(accMeters, 250));
+    updateHud();
+    return;
+  }
+
+  state.lat = lat;
+  state.lon = lon;
+  state.hasRealGps = real;
+  state.accuracy = accMeters;
+  applyPositionToMap(lat, lon, accMeters);
+  onEnsureSupplyPostsAround(lat, lon);
+  updateHud();
+}
+
+export function enableDeviceCompass() {
+  if (typeof DeviceOrientationEvent !== "undefined" &&
+      typeof DeviceOrientationEvent.requestPermission === "function") {
+    DeviceOrientationEvent.requestPermission().then(res => {
+      if (res === "granted") {
+        window.addEventListener("deviceorientationabsolute", handleOrientation, true);
+        window.addEventListener("deviceorientation", handleOrientation, true);
+        state.compassActive = true;
+        updateHud();
+        showToast("Brújula del móvil activada");
+      }
+    }).catch(() => {});
+  } else if ("ondeviceorientationabsolute" in window || "ondeviceorientation" in window) {
+    window.addEventListener("deviceorientationabsolute", handleOrientation, true);
+    window.addEventListener("deviceorientation", handleOrientation, true);
+    state.compassActive = true;
+    updateHud();
+  }
+}
+
+export function handleOrientation(e) {
+  let heading = null;
+  if (typeof e.webkitCompassHeading === "number" && !Number.isNaN(e.webkitCompassHeading)) {
+    heading = e.webkitCompassHeading;
+  } else if (e.absolute && typeof e.alpha === "number") {
+    heading = (360 - e.alpha) % 360;
+  } else if (typeof e.alpha === "number") {
+    heading = (360 - e.alpha) % 360;
+  }
+  if (typeof heading === "number" && !Number.isNaN(heading)) {
+    state.deviceHeading = heading;
+    state.compassActive = true;
+    updateHud();
+  }
+}
+
+export function startGpsWatch() {
+  if (!("geolocation" in navigator)) {
+    setGpsWarning("Este navegador no expone geolocalización; usando posición de prueba.");
+    onGenerateChests(8, false);
+    return;
+  }
+  let initialGenerated = false;
+  navigator.geolocation.watchPosition(
+    pos => {
+      const firstFix = !state.hasRealGps;
+      const acc = typeof pos.coords.accuracy === "number" ? pos.coords.accuracy : null;
+      setPosition(pos.coords.latitude, pos.coords.longitude, true, acc);
+      ensureLandmarksCached(state.lat, state.lon);
+      if ((firstFix || !initialGenerated) && !initialGenerated) {
+        initialGenerated = true;
+        map.setView([state.lat, state.lon], 16);
+        onGenerateChests(8, false);
+      }
+    },
+    err => {
+      console.warn("GPS error:", err.message);
+      setGpsWarning(`Aviso GPS (${err.message || "señal no disponible"}). Posible fallo de cobertura o red.`);
+      if (!initialGenerated) {
+        initialGenerated = true;
+        onGenerateChests(8, false);
+      }
+      updateHud();
+    },
+    { enableHighAccuracy: true, maximumAge: 1500, timeout: 12000 }
+  );
+}
+
+export async function toggleFullscreenMode() {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+      showToast("⛶ Pantalla completa activada");
+    } else {
+      await document.exitFullscreen();
+      showToast("Saliste de pantalla completa");
+    }
+  } catch (_) {
+    showToast("Tu navegador no permitió cambiar pantalla completa aquí");
+  }
+}
+
+export function startMapUiLoops() {
+  setInterval(() => {
+    if (currentWobbleAmp <= 0) return;
+    const arrowEl = document.getElementById("compassArrow");
+    if (!arrowEl) return;
+    const deg = baseArrowDeg + Math.sin(Date.now() / 240) * currentWobbleAmp;
+    arrowEl.style.transform = `rotate(${deg}deg)`;
+  }, 60);
+
+  setInterval(() => {
+    syncDiceVisibility();
+  }, 1000);
+}
+
+registerUiCoreHooks({
+  onAfterSheetOpen: () => {
+    syncDockActiveState();
+    updateGpsWarningBanner();
+    syncMapFloatingButtons();
+  },
+  onAfterSheetClose: () => {
+    if (!getCurrentActiveTab() || getCurrentActiveTab() === "chests") {
+      setCurrentActiveTab(null);
+    }
+    syncDockActiveState();
+    updateGpsWarningBanner();
+    syncMapFloatingButtons();
+    updateHud();
+  },
+  onWeatherVisualSync: weather => {
+    openRadiusCircle.setRadius(getActiveOpenRadius());
+    openRadiusCircle.setStyle({
+      color: weather.circleColor || "#38bdf8",
+      fillColor: weather.circleColor || "#38bdf8",
+      fillOpacity: weather.id === "florian_fog" ? 0.16 : 0.1,
+      weight: weather.id === "storm" ? 2.2 : 1.5,
+      dashArray: weather.id === "florian_fog" ? "4 6" : (weather.id === "storm" ? "6 5" : null)
+    });
+  },
+  onTerritoryReachBonus: getTerritoryReachBonus,
+  onResolvePlaceLabel: resolvePlaceLabel,
+  onDistanceMeters: distanceMeters,
+  onRenderChests: renderChests,
+  onRenderTerritories: renderTerritories,
+  onRenderMemories: renderMemories,
+  onRenderSupplyPosts: renderSupplyPosts,
+  onRenderDailyRoute: renderDailyRoute
+});
