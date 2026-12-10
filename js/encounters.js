@@ -94,8 +94,8 @@ export function escapeHtml(str) {
 
 export function escapeJsAttr(str) {
   return String(str ?? "")
-    .replace(/\/g, "\\")
-    .replace(/'/g, "\'")
+    .replace(/\\/g, "\\\\")
+    .replace(/'/g, "\\'")
     .replace(/"/g, "&quot;")
     .replace(/</g, "\x3c")
     .replace(/>/g, "\x3e")
