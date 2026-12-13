@@ -866,6 +866,20 @@ export function getActiveOpenRadius(territoryBonus = 0) {
   return Math.max(20, BASE_RADIUS_METERS + magnetBonus + namiBonus + relicBonus + weatherBonus + territoryBonus);
 }
 
+
+export function pruneExpiredSupplyPostsList(posts, nowTs = Date.now()) {
+  if (!Array.isArray(posts)) return [];
+  const effectiveLifetime = Number(SUPPLY_POST_LIFETIME_MS) > 0
+    ? Number(SUPPLY_POST_LIFETIME_MS)
+    : 15 * 60 * 1000;
+  return posts.filter(post => {
+    if (!post || typeof post !== "object") return false;
+    const createdAt = Number(post.createdAt || post.lastSpinAt || nowTs);
+    const expiresAt = Number(post.expiresAt || (createdAt + effectiveLifetime));
+    return expiresAt > nowTs;
+  });
+}
+
 export function pruneSupplyPostsList(list, nowTs = Date.now()) {
   const arr = Array.isArray(list) ? list : [];
   const valid = arr.filter(p => {
