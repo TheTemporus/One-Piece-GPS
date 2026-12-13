@@ -80,7 +80,8 @@ const MINIGAMES = {
         </div>
       `);
 
-      document.getElementById("mgCloseBtn").onclick = cancel;
+      const closeBtn = document.getElementById("mgCloseBtn");
+      if (closeBtn) closeBtn.onclick = cancel;
       const needle = document.getElementById("pulseNeedle");
 
       trackTimer(
@@ -100,13 +101,16 @@ const MINIGAMES = {
         "interval"
       );
 
-      document.getElementById("hitPulseBtn").onclick = () => {
-        if (resolved) return;
-        resolved = true;
-        const center = pos + 4;
-        const ok = center >= 37 && center <= 63;
-        finish(ok, ok ? "Golpe certero" : "Fuera de tiempo");
-      };
+      const hitBtn = document.getElementById("hitPulseBtn");
+      if (hitBtn) {
+        hitBtn.onclick = () => {
+          if (resolved) return;
+          resolved = true;
+          const center = pos + 4;
+          const ok = center >= 37 && center <= 63;
+          finish(ok, ok ? "Golpe certero" : "Fuera de tiempo");
+        };
+      }
     }
   },
 
@@ -139,7 +143,8 @@ const MINIGAMES = {
         </div>
       `);
 
-      document.getElementById("mgCloseBtn").onclick = cancel;
+      const closeBtn = document.getElementById("mgCloseBtn");
+      if (closeBtn) closeBtn.onclick = cancel;
 
       document.querySelectorAll(".duel-btn").forEach(btn => {
         btn.onclick = () => {
@@ -198,7 +203,8 @@ const MINIGAMES = {
         </div>
       `);
 
-      document.getElementById("mgCloseBtn").onclick = cancel;
+      const closeBtn = document.getElementById("mgCloseBtn");
+      if (closeBtn) closeBtn.onclick = cancel;
       const timerEl = document.getElementById("blitzTimer");
 
       trackTimer(
@@ -272,7 +278,8 @@ const MINIGAMES = {
         </div>
       `);
 
-      document.getElementById("mgCloseBtn").onclick = cancel;
+      const closeBtn = document.getElementById("mgCloseBtn");
+      if (closeBtn) closeBtn.onclick = cancel;
       const timerEl = document.getElementById("lockTimer");
 
       trackTimer(
@@ -334,7 +341,8 @@ const MINIGAMES = {
         </div>
       `);
 
-      document.getElementById("mgCloseBtn").onclick = cancel;
+      const closeBtn = document.getElementById("mgCloseBtn");
+      if (closeBtn) closeBtn.onclick = cancel;
       const hitsEl = document.getElementById("huntHits");
       const timerEl = document.getElementById("huntTimer");
       const tiles = [...document.querySelectorAll(".hunt-tile")];
@@ -407,7 +415,8 @@ const MINIGAMES = {
         </div>
       `);
 
-      document.getElementById("mgCloseBtn").onclick = cancel;
+      const closeBtn = document.getElementById("mgCloseBtn");
+      if (closeBtn) closeBtn.onclick = cancel;
       const statusEl = document.getElementById("shellStatus");
       const btns = [...document.querySelectorAll(".shell-btn")];
 
@@ -466,20 +475,15 @@ const MINIGAMES = {
         </div>
       `);
 
-      document.getElementById("mgCloseBtn").onclick = cancel;
+      const closeBtn = document.getElementById("mgCloseBtn");
+      if (closeBtn) closeBtn.onclick = cancel;
       const btn = document.getElementById("fireCannonBtn");
       const bar = document.getElementById("cannonBar");
       const pctEl = document.getElementById("cannonPct");
 
-      const startHold = e => {
-        e.preventDefault();
-        if (resolved) return;
-        holding = true;
-        btn.textContent = "¡SUELTA EN LA ZONA!";
-      };
-
       const releaseHold = e => {
-        e.preventDefault();
+        if (e) e.preventDefault();
+        window.removeEventListener("pointerup", releaseHold);
         if (resolved || !holding) return;
         holding = false;
         resolved = true;
@@ -487,7 +491,14 @@ const MINIGAMES = {
         finish(ok, ok ? `Disparo al ${Math.round(charge)}%` : `Potencia fallida (${Math.round(charge)}%)`);
       };
 
-      btn.addEventListener("pointerdown", startHold);
+      const startHold = e => {
+        e.preventDefault();
+        if (resolved) return;
+        holding = true;
+        if (btn) btn.textContent = "¡SUELTA EN LA ZONA!";
+      };
+
+      if (btn) btn.addEventListener("pointerdown", startHold);
       window.addEventListener("pointerup", releaseHold);
       trackCleanup(() => window.removeEventListener("pointerup", releaseHold));
 
@@ -499,6 +510,7 @@ const MINIGAMES = {
             charge = 100;
             holding = false;
             resolved = true;
+            window.removeEventListener("pointerup", releaseHold);
             finish(false, "¡Cañón sobrecargado!");
             return;
           }
@@ -540,7 +552,8 @@ const MINIGAMES = {
         </div>
       `);
 
-      document.getElementById("mgCloseBtn").onclick = cancel;
+      const closeBtn = document.getElementById("mgCloseBtn");
+      if (closeBtn) closeBtn.onclick = cancel;
       const countEl = document.getElementById("reflexCount");
       const timerEl = document.getElementById("reflexTimer");
       const btns = [...document.querySelectorAll(".reflex-btn")];
@@ -614,16 +627,27 @@ const MINIGAMES = {
         </div>
       `);
 
-      document.getElementById("mgCloseBtn").onclick = cancel;
+      const closeBtn = document.getElementById("mgCloseBtn");
+      if (closeBtn) closeBtn.onclick = cancel;
       const foundEl = document.getElementById("mineFound");
+      const allTiles = [...document.querySelectorAll(".mine-tile")];
 
-      document.querySelectorAll(".mine-tile").forEach(tile => {
+      const revealMines = () => {
+        allTiles.forEach((t, i) => {
+          if (trapSet.has(i) && !t.classList.contains("picked")) {
+            t.textContent = "💣";
+          }
+        });
+      };
+
+      allTiles.forEach(tile => {
         tile.onclick = () => {
           if (resolved || tile.classList.contains("picked")) return;
           const idx = Number(tile.dataset.idx);
           tile.classList.add("picked");
           if (trapSet.has(idx)) {
             tile.textContent = "💥";
+            revealMines();
             resolved = true;
             finish(false, "¡Detonaste una mina oculta!");
             return;
@@ -673,10 +697,8 @@ export function startRandomMinigame(chest, { openSheet, closeSheet, finalizeEnco
 
   const finish = (won, reasonText = "") => {
     clearActiveMinigame();
-    closeSheet();
     finalizeEncounter(chest, won, reasonText);
   };
 
-  trackCleanup(() => {});
   game.mount({ chest, headerNote, cancel, finish, openSheet, closeSheet, showToast });
 }

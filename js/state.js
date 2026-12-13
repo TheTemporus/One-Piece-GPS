@@ -2,14 +2,23 @@ export const STORAGE_KEY = "grand_line_go_save_v14";
 export const POI_CACHE_KEY = "grand_line_go_poi_cache_v1";
 export const BASE_RADIUS_METERS = 35;
 export const AUTO_SPAWN_INTERVAL_MS = 5 * 60 * 1000;
+export const AUTO_RESPAWN_DISTANCE_M = 500;
+export const GPS_STARTUP_GRACE_MS = 20 * 1000;
 export const MAX_ACTIVE_NODES = 16;
+export const MAX_ACTIVE_POSTS = 7;
 export const MAX_MEMORY_BASE = 250;
 export const MAX_TERRITORIES = 500;
 export const POI_MATCH_METERS = 180;
 export const SUPPLY_COOLDOWN_MS = 15 * 60 * 1000;
+export const SUPPLY_POST_LIFETIME_MS = 15 * 60 * 1000;
 export const WEATHER_ROTATION_MS = 15 * 60 * 1000;
-export const DICE_COOLDOWN_MS = 30 * 60 * 1000;
+export const DICE_COOLDOWN_MS = 5 * 60 * 1000;
 export const AMBUSH_COOLDOWN_MS = 3 * 60 * 1000;
+
+export const TERRITORY_BASE_RADIUS_M = 5;
+export const TERRITORY_RADIUS_PER_LEVEL_M = 5;
+export const TERRITORY_BASE_CONQUEST_COST = 240;
+export const TERRITORY_CONQUEST_STEP_FACTOR = 0.4;
 
 export const LOGPOSE_MODES = {
   auto: "Más cercano",
@@ -121,20 +130,20 @@ export const SEA_WEATHER_EVENTS = [
 
 export const WANTED_TIERS = [
   { level: 0, minScore: 0, title: "Novato del East Blue", bounty: 15000000, lootMult: 1.0, diffBonus: 0, penaltyMult: 1.0, emoji: "🌊" },
-  { level: 1, minScore: 3, title: "Corsario de la Ruta", bounty: 45000000, lootMult: 1.12, diffBonus: 1, penaltyMult: 1.15, emoji: "🏴‍☠️" },
-  { level: 2, minScore: 7, title: "Amenaza de la Marina", bounty: 120000000, lootMult: 1.24, diffBonus: 2, penaltyMult: 1.32, emoji: "⚔️" },
-  { level: 3, minScore: 12, title: "Supernova del Grand Line", bounty: 320000000, lootMult: 1.38, diffBonus: 3, penaltyMult: 1.52, emoji: "🔥" },
-  { level: 4, minScore: 20, title: "Emperador en Solitario", bounty: 850000000, lootMult: 1.55, diffBonus: 4, penaltyMult: 1.75, emoji: "👑" }
+  { level: 1, minScore: 3, title: "Corsario de la Ruta", bounty: 45000000, lootMult: 1.1, diffBonus: 1, penaltyMult: 1.15, emoji: "🏴‍☠️" },
+  { level: 2, minScore: 7, title: "Amenaza de la Marina", bounty: 120000000, lootMult: 1.2, diffBonus: 2, penaltyMult: 1.32, emoji: "⚔️" },
+  { level: 3, minScore: 12, title: "Supernova del Grand Line", bounty: 320000000, lootMult: 1.32, diffBonus: 3, penaltyMult: 1.52, emoji: "🔥" },
+  { level: 4, minScore: 20, title: "Emperador en Solitario", bounty: 850000000, lootMult: 1.45, diffBonus: 4, penaltyMult: 1.75, emoji: "👑" }
 ];
 
 export const CREW_DEX_POOL = [
   { id: "luffy_spark", name: "Espíritu del Sombrero de Paja", role: "Capitán", rarity: "Raro", emoji: "👒", perkText: "+4% Berries en cofres" },
   { id: "zoro_blade", name: "Espadachín de Tres Sables", role: "Combate", rarity: "Épico", emoji: "🗡️", perkText: "+8% Berries en enemigos" },
   { id: "nami_log", name: "Navegante de Tormentas", role: "Log Pose", rarity: "Raro", emoji: "🍊", perkText: "+4 m de radio base" },
-  { id: "sanji_sake", name: "Cocinero del All Blue", role: "Suministros", rarity: "Raro", emoji: "🍳", perkText: "+15 Berries en faros ⚓" },
+  { id: "sanji_sake", name: "Cocinero del All Blue", role: "Suministros", rarity: "Raro", emoji: "🍳", perkText: "+12 Berries en faros ⚓" },
   { id: "chopper_herb", name: "Médico de la Tripulación", role: "Defensa", rarity: "Común", emoji: "🩺", perkText: "-10% penalización al caer" },
-  { id: "robin_poneglyph", name: "Arqueóloga de Poneglyphs", role: "Cadenas", rarity: "Épico", emoji: "📜", perkText: "+25 Berries en pasos de cadena" },
-  { id: "franky_ship", name: "Carpintero del Thousand Sunny", role: "Territorios", rarity: "Raro", emoji: "🔧", perkText: "+8 Berries por territorio en tributo" },
+  { id: "robin_poneglyph", name: "Arqueóloga de Poneglyphs", role: "Cadenas", rarity: "Épico", emoji: "📜", perkText: "+20 Berries en pasos de cadena" },
+  { id: "franky_ship", name: "Carpintero del Thousand Sunny", role: "Territorios", rarity: "Raro", emoji: "🔧", perkText: "+6 Berries por territorio en tributo" },
   { id: "brook_soul", name: "Músico del Sake de Binks", role: "Racha", rarity: "Épico", emoji: "🎻", perkText: "+2% botín por racha actual" },
   { id: "jinbe_sea", name: "Timonel del Gran Mar", role: "Clima", rarity: "Legendario", emoji: "🦈", perkText: "+5% botín bajo cualquier clima" },
   { id: "sunny_figure", name: "Mascarón del León Dorado", role: "Emblema", rarity: "Legendario", emoji: "🦁", perkText: "+6% botín global adicional" }
@@ -147,7 +156,7 @@ export const ENDGAME_GOALS = [
     desc: "Alcanza 20 puntos de Wanted (Emperador en Solitario)",
     metric: "wantedScore",
     target: 20,
-    rewardBerries: 320
+    rewardBerries: 260
   },
   {
     id: "eg_compendio",
@@ -155,7 +164,7 @@ export const ENDGAME_GOALS = [
     desc: "Captura los 10 emblemas del Compendio",
     metric: "crewCount",
     target: CREW_DEX_POOL.length,
-    rewardBerries: 380
+    rewardBerries: 320
   },
   {
     id: "eg_imperio",
@@ -163,7 +172,7 @@ export const ENDGAME_GOALS = [
     desc: "Conquista 8 territorios en tu travesía",
     metric: "territoriesCount",
     target: 8,
-    rewardBerries: 340
+    rewardBerries: 280
   },
   {
     id: "eg_cadenas",
@@ -171,7 +180,7 @@ export const ENDGAME_GOALS = [
     desc: "Completa 5 búsquedas del tesoro en cadena",
     metric: "chainsCompleted",
     target: 5,
-    rewardBerries: 420
+    rewardBerries: 350
   },
   {
     id: "eg_fortuna",
@@ -179,7 +188,7 @@ export const ENDGAME_GOALS = [
     desc: "Acumula 5.000 Berries en tu caja",
     metric: "berries",
     target: 5000,
-    rewardBerries: 500
+    rewardBerries: 420
   }
 ];
 
@@ -188,7 +197,7 @@ export const ITEM_CATALOG = {
     id: "shield",
     name: "Escudo de Tripulación",
     emoji: "🛡️",
-    desc: "Anula derrotas en minijuegos, trampas o emboscadas.",
+    desc: "Anula derrotas en minijuegos o trampas.",
     usable: false
   },
   magnet: {
@@ -227,8 +236,8 @@ export const SHOP_ITEMS = [
     name: "Escudo de Tripulación",
     emoji: "🛡️",
     category: "consumable",
-    price: 250,
-    desc: "Te salva de perder Berries o racha si fallas un minijuego.",
+    price: 280,
+    desc: "Te salva de perder Berries, racha o romper el cofre si fallas un minijuego.",
     type: "item",
     itemId: "shield"
   },
@@ -237,7 +246,7 @@ export const SHOP_ITEMS = [
     name: "Imán de Tesoros",
     emoji: "🧲",
     category: "consumable",
-    price: 300,
+    price: 340,
     desc: "+35 m de alcance para cofres y enemigos (3 usos).",
     type: "item",
     itemId: "magnet"
@@ -247,7 +256,7 @@ export const SHOP_ITEMS = [
     name: "Barril de Sake de Binks",
     emoji: "🍶",
     category: "consumable",
-    price: 420,
+    price: 480,
     desc: "x2 Berries en los siguientes 2 encuentros ganados.",
     type: "item",
     itemId: "rum"
@@ -257,8 +266,8 @@ export const SHOP_ITEMS = [
     name: "Radar Local de Caleta (Bufo)",
     emoji: "📡",
     category: "consumable",
-    price: 950,
-    desc: "Bufo original y caro: mantén pulsado un punto del mapa (95 m) y recoge tesoros cercanos.",
+    price: 1150,
+    desc: "Bufo caro: mantén pulsado un punto del mapa (95 m) y recoge tesoros cercanos.",
     type: "item",
     itemId: "local_radar"
   },
@@ -267,8 +276,8 @@ export const SHOP_ITEMS = [
     name: "Cebo de Marea Salvaje (Bufo)",
     emoji: "🍖",
     category: "consumable",
-    price: 1100,
-    desc: "Bufo original y caro: +4 encuentros y +20% Berries en 2 victorias.",
+    price: 1300,
+    desc: "Bufo caro: +4 encuentros y +20% Berries en 2 victorias.",
     type: "item",
     itemId: "frenzy_lure"
   },
@@ -277,7 +286,7 @@ export const SHOP_ITEMS = [
     name: "Llamada de Cofre de Oro",
     emoji: "👑",
     category: "route",
-    price: 500,
+    price: 580,
     desc: "Hace aparecer un Cofre de Oro cerca de tu posición.",
     type: "gold_chest"
   },
@@ -286,8 +295,8 @@ export const SHOP_ITEMS = [
     name: "Soborno en Faro Cercano",
     emoji: "⚓",
     category: "route",
-    price: 180,
-    desc: "Quita el enfriamiento del puesto de suministros más cercano.",
+    price: 220,
+    desc: "Reinicia el ciclo de 15 min de la parada más cercana.",
     type: "reset_post"
   },
   {
@@ -295,8 +304,8 @@ export const SHOP_ITEMS = [
     name: "Mejora: Botín de Capitán",
     emoji: "⚓",
     category: "upgrade",
-    price: 850,
-    desc: "Sube +15% permanente los Berries ganados (hasta +45%).",
+    price: 980,
+    desc: "Sube +12% permanente los Berries ganados (hasta +36%).",
     type: "loot_upgrade"
   },
   {
@@ -304,25 +313,25 @@ export const SHOP_ITEMS = [
     name: "Caja Misteriosa de Tripulación",
     emoji: "🎁",
     category: "upgrade",
-    price: 650,
-    desc: "Busca un emblema del Compendio o da +120 Berries si ya los tienes todos.",
+    price: 750,
+    desc: "Busca un emblema del Compendio o da +90 Berries si ya los tienes todos.",
     type: "crew_box"
   }
 ];
 
 export const ENEMY_TEMPLATES = [
-  { name: "Buggy el Payaso", emoji: "🤡", mult: 3.2, penalty: 85 },
-  { name: "Patrulla de la Marina", emoji: "⚓", mult: 3.8, penalty: 100 },
-  { name: "Banda de Arlong", emoji: "🦈", mult: 4.6, penalty: 125 },
-  { name: "Cazarrecompensas Baroque", emoji: "🕶️", mult: 5.2, penalty: 140 },
-  { name: "Piratas de Krieg", emoji: "🛡️", mult: 4.1, penalty: 110 },
-  { name: "Banda de Bellamy", emoji: "💫", mult: 4.4, penalty: 118 },
-  { name: "Familia Franky", emoji: "🔧", mult: 4.8, penalty: 130 },
-  { name: "Piratas de Thriller Bark", emoji: "👻", mult: 5.5, penalty: 148 },
-  { name: "Piratas de Kid", emoji: "🧲", mult: 5.8, penalty: 156 },
-  { name: "Piratas de Heart", emoji: "🩺", mult: 5.4, penalty: 145 },
-  { name: "Piratas de Kuja", emoji: "🐍", mult: 5.7, penalty: 152 },
-  { name: "Banda de Kurohige", emoji: "🌑", mult: 6.4, penalty: 175 }
+  { name: "Buggy el Payaso", emoji: "🤡", mult: 2.6, penalty: 90 },
+  { name: "Patrulla de la Marina", emoji: "⚓", mult: 3.1, penalty: 105 },
+  { name: "Banda de Arlong", emoji: "🦈", mult: 3.7, penalty: 130 },
+  { name: "Cazarrecompensas Baroque", emoji: "🕶️", mult: 4.1, penalty: 145 },
+  { name: "Piratas de Krieg", emoji: "🛡️", mult: 3.3, penalty: 115 },
+  { name: "Banda de Bellamy", emoji: "💫", mult: 3.6, penalty: 122 },
+  { name: "Familia Franky", emoji: "🔧", mult: 3.9, penalty: 135 },
+  { name: "Piratas de Thriller Bark", emoji: "👻", mult: 4.4, penalty: 155 },
+  { name: "Piratas de Kid", emoji: "🧲", mult: 4.6, penalty: 162 },
+  { name: "Piratas de Heart", emoji: "🩺", mult: 4.3, penalty: 150 },
+  { name: "Piratas de Kuja", emoji: "🐍", mult: 4.5, penalty: 158 },
+  { name: "Banda de Kurohige", emoji: "🌑", mult: 5.1, penalty: 180 }
 ];
 
 export const RELIC_CATALOG = [
@@ -431,12 +440,12 @@ export const UNIFIED_TITLES_AND_ACHIEVEMENTS = [
 ];
 
 export const DAILY_MISSION_TEMPLATES = [
-  { id: "m_open_3", title: "Saqueador de Rutas", desc: "Completa 3 encuentros hoy", target: 3, rewardBerries: 85, metric: "openedCount" },
-  { id: "m_enemy_2", title: "Cazapiratas y Marinos", desc: "Gana 2 combates contra enemigos hoy", target: 2, rewardBerries: 110, metric: "enemiesWonCount" },
-  { id: "m_gold_1", title: "Fiebre del Oro", desc: "Abre 1 Cofre de Oro o Maldito hoy", target: 1, rewardBerries: 120, metric: "goldOpenedCount" },
-  { id: "m_streak_3", title: "Racha Sin Miedo", desc: "Alcanza una racha de 3 victorias hoy", target: 3, rewardBerries: 95, metric: "streakCount" },
-  { id: "m_terr_1", title: "Bandera en la Costa", desc: "Conquista o refuerza 1 territorio hoy", target: 1, rewardBerries: 90, metric: "territoriesClaimedToday" },
-  { id: "m_post_2", title: "Avituallamiento en Faro", desc: "Gira 2 paradas de suministro hoy", target: 2, rewardBerries: 75, metric: "postsSpunToday" }
+  { id: "m_open_3", title: "Saqueador de Rutas", desc: "Completa 3 encuentros hoy", target: 3, rewardBerries: 70, metric: "openedCount" },
+  { id: "m_enemy_2", title: "Cazapiratas y Marinos", desc: "Gana 2 combates contra enemigos hoy", target: 2, rewardBerries: 95, metric: "enemiesWonCount" },
+  { id: "m_gold_1", title: "Fiebre del Oro", desc: "Abre 1 Cofre de Oro o Maldito hoy", target: 1, rewardBerries: 100, metric: "goldOpenedCount" },
+  { id: "m_streak_3", title: "Racha Sin Miedo", desc: "Alcanza una racha de 3 victorias hoy", target: 3, rewardBerries: 80, metric: "streakCount" },
+  { id: "m_terr_1", title: "Bandera en la Costa", desc: "Conquista o refuerza 1 territorio hoy", target: 1, rewardBerries: 75, metric: "territoriesClaimedToday" },
+  { id: "m_post_2", title: "Avituallamiento en Faro", desc: "Gira 2 paradas de suministro hoy", target: 2, rewardBerries: 65, metric: "postsSpunToday" }
 ];
 
 export function getLocalDayKey(ts = Date.now()) {
@@ -476,7 +485,6 @@ export function defaultMissions(dayKey = getLocalDayKey()) {
   return generateDailyMissionsForDay(dayKey);
 }
 
-
 export function isPortRushHourActive(nowTs = Date.now()) {
   const hr = new Date(nowTs).getHours();
   return (hr >= 18 && hr < 22) || (hr >= 0 && hr < 3);
@@ -487,15 +495,17 @@ export function getPortDiscountFactor(nowTs = Date.now()) {
 }
 
 export const state = {
-  lat: 39.0465,
-  lon: -1.5889,
+  lat: null,
+  lon: null,
   accuracy: null,
   bestAccuracy: null,
   hasRealGps: false,
+  gpsStartedAt: Date.now(),
+  gpsGraceDone: false,
   gpsWarningText: "",
   deviceHeading: null,
   compassActive: false,
-  berries: 300,
+  berries: 220,
   openedCount: 0,
   enemiesWonCount: 0,
   streakCount: 0,
@@ -613,8 +623,8 @@ export const DEVIL_FRUIT_CATALOG = [
 ];
 
 export const FLASH_BOUNTY_TEMPLATES = [
-  { id: "fb_open_1", title: "Encargo Exprés del Den Den Mushi", desc: "Resuelve 1 encuentro en menos de 3 minutos", target: 1, reward: 65, durationMs: 3 * 60 * 1000, kind: "any" },
-  { id: "fb_enemy_1", title: "Caza Relámpago de la Marina", desc: "Gana 1 combate contra enemigo en 3 minutos", target: 1, reward: 85, durationMs: 3 * 60 * 1000, kind: "enemy" }
+  { id: "fb_open_1", title: "Encargo Exprés del Den Den Mushi", desc: "Resuelve 1 encuentro en menos de 3 minutos", target: 1, reward: 55, durationMs: 3 * 60 * 1000, kind: "any" },
+  { id: "fb_enemy_1", title: "Caza Relámpago de la Marina", desc: "Gana 1 combate contra enemigo en 3 minutos", target: 1, reward: 75, durationMs: 3 * 60 * 1000, kind: "enemy" }
 ];
 
 export const FUNNY_ACHIEVEMENTS = [
@@ -686,7 +696,7 @@ export function getSevenDayCycleInfo(nowTs = Date.now()) {
     const isToday = idx === dayIndexInCycle;
     const isPast = idx < dayIndexInCycle;
     const claimed = Array.isArray(state.sevenDayClaimedKeys) && state.sevenDayClaimedKeys.includes(k);
-    const baseReward = 45 + idx * 15;
+    const baseReward = 35 + idx * 12;
     return { index: idx, dayNum: idx + 1, dayKey: k, isToday, isPast, claimed, reward: baseReward };
   });
   return { cycleStartKey, dayIndexInCycle, days };
@@ -723,7 +733,12 @@ export function syncDailyTracker(nowTs = Date.now()) {
 
 export function getTerritoryRadiusForLevel(level = 1) {
   const lv = Math.max(1, Number(level) || 1);
-  return Math.min(260, 85 + (lv - 1) * 20);
+  return TERRITORY_BASE_RADIUS_M + (lv - 1) * TERRITORY_RADIUS_PER_LEVEL_M;
+}
+
+export function getTerritoryConquestCost(currentCount = (state.territories || []).length) {
+  const n = Math.max(0, Number(currentCount) || 0);
+  return Math.round(TERRITORY_BASE_CONQUEST_COST * (1 + n * TERRITORY_CONQUEST_STEP_FACTOR));
 }
 
 export function getDevilFruitBonuses(chest = null) {
@@ -851,6 +866,21 @@ export function getActiveOpenRadius(territoryBonus = 0) {
   return Math.max(20, BASE_RADIUS_METERS + magnetBonus + namiBonus + relicBonus + weatherBonus + territoryBonus);
 }
 
+export function pruneSupplyPostsList(list, nowTs = Date.now()) {
+  const arr = Array.isArray(list) ? list : [];
+  const valid = arr.filter(p => {
+    if (!p || typeof p !== "object") return false;
+    const expiresAt = Number(p.expiresAt || ((p.createdAt || nowTs) + SUPPLY_POST_LIFETIME_MS));
+    return nowTs < expiresAt;
+  });
+  if (valid.length <= MAX_ACTIVE_POSTS) return valid;
+  if (state.hasRealGps && typeof state.lat === "number" && typeof state.lon === "number") {
+    const d2 = (a, b) => (a.lat - state.lat) ** 2 + (a.lon - state.lon) ** 2 - ((b.lat - state.lat) ** 2 + (b.lon - state.lon) ** 2);
+    return [...valid].sort(d2).slice(0, MAX_ACTIVE_POSTS);
+  }
+  return valid.slice(0, MAX_ACTIVE_POSTS);
+}
+
 export function pruneMemoriesSmart(list) {
   const arr = Array.isArray(list) ? [...list] : [];
   const maxKeep = MAX_MEMORY_BASE + (state.territories || []).length * 10;
@@ -871,6 +901,7 @@ export function pruneMemoriesSmart(list) {
 
 export function exportSaveData() {
   syncDailyTracker();
+  const activePosts = pruneSupplyPostsList(state.supplyPosts, Date.now());
   return {
     version: 14,
     exportedAt: new Date().toISOString(),
@@ -889,7 +920,7 @@ export function exportSaveData() {
     inventory: state.inventory,
     relics: state.relics,
     collectedCrew: state.collectedCrew,
-    supplyPosts: state.supplyPosts,
+    supplyPosts: activePosts,
     claimedEndgameIds: state.claimedEndgameIds,
     daysPlayed: state.daysPlayed,
     dailyStreak: state.dailyStreak,
@@ -899,9 +930,12 @@ export function exportSaveData() {
     sevenDayClaimedKeys: state.sevenDayClaimedKeys,
     dailyBonusClaimedDay: state.dailyBonusClaimedDay,
     missions: state.missions,
-    territories: state.territories,
+    territories: (state.territories || []).map(t => ({
+      ...t,
+      radius: getTerritoryRadiusForLevel(t?.level || 1)
+    })),
     openedRecord: pruneMemoriesSmart(state.openedRecord),
-    dailyRoutePoints: state.dailyRoutePoints,
+    dailyRoutePoints: [],
     dailyRouteDay: state.dailyRouteDay,
     showDailyRoute: state.showDailyRoute,
     chainsCompleted: state.chainsCompleted,
@@ -941,14 +975,13 @@ export function exportSaveData() {
     quickWalkStreak: state.quickWalkStreak,
     recentExploreSpots: state.recentExploreSpots,
     funnyCounters: state.funnyCounters,
-    funnyMilestonesClaimed: state.funnyMilestonesClaimed,
-    lastKnownPos: { lat: state.lat, lon: state.lon }
+    funnyMilestonesClaimed: state.funnyMilestonesClaimed
   };
 }
 
 export function applyLoadedSave(parsed) {
   if (!parsed || typeof parsed !== "object") return false;
-  state.berries = typeof parsed.berries === "number" ? parsed.berries : 300;
+  state.berries = typeof parsed.berries === "number" ? parsed.berries : 220;
   state.openedCount = typeof parsed.openedCount === "number" ? parsed.openedCount : 0;
   state.enemiesWonCount = typeof parsed.enemiesWonCount === "number" ? parsed.enemiesWonCount : 0;
   state.streakCount = typeof parsed.streakCount === "number" ? parsed.streakCount : 0;
@@ -969,7 +1002,7 @@ export function applyLoadedSave(parsed) {
   };
   state.relics = Array.isArray(parsed.relics) ? parsed.relics : [];
   state.collectedCrew = Array.isArray(parsed.collectedCrew) ? parsed.collectedCrew : [];
-  state.supplyPosts = Array.isArray(parsed.supplyPosts) ? parsed.supplyPosts.slice(0, 24) : [];
+  state.supplyPosts = pruneSupplyPostsList(parsed.supplyPosts, Date.now());
   state.claimedEndgameIds = Array.isArray(parsed.claimedEndgameIds) ? parsed.claimedEndgameIds : [];
   state.daysPlayed = typeof parsed.daysPlayed === "number" ? Math.max(1, parsed.daysPlayed) : 1;
   state.dailyStreak = typeof parsed.dailyStreak === "number" ? Math.max(1, parsed.dailyStreak) : 1;
@@ -981,11 +1014,16 @@ export function applyLoadedSave(parsed) {
   state.missions = Array.isArray(parsed.missions) && parsed.missions.length
     ? parsed.missions
     : generateDailyMissionsForDay(state.missionsDayKey);
-  state.territories = Array.isArray(parsed.territories) ? parsed.territories.slice(0, MAX_TERRITORIES) : [];
+  state.territories = Array.isArray(parsed.territories)
+    ? parsed.territories.slice(0, MAX_TERRITORIES).map(t => ({
+        ...t,
+        radius: getTerritoryRadiusForLevel(t?.level || 1)
+      }))
+    : [];
   const rawRecord = Array.isArray(parsed.openedRecord) ? parsed.openedRecord : [];
   state.openedRecord = pruneMemoriesSmart(rawRecord);
   state.dailyRouteDay = typeof parsed.dailyRouteDay === "string" ? parsed.dailyRouteDay : getLocalDayKey();
-  state.dailyRoutePoints = Array.isArray(parsed.dailyRoutePoints) ? parsed.dailyRoutePoints.slice(-600) : [];
+  state.dailyRoutePoints = [];
   state.showDailyRoute = typeof parsed.showDailyRoute === "boolean" ? parsed.showDailyRoute : true;
   state.chainsCompleted = typeof parsed.chainsCompleted === "number" ? parsed.chainsCompleted : 0;
   state.lastTreasureChainDay = typeof parsed.lastTreasureChainDay === "string" ? parsed.lastTreasureChainDay : null;
@@ -1023,10 +1061,11 @@ export function applyLoadedSave(parsed) {
   state.ambushesWonCount = typeof parsed.ambushesWonCount === "number" ? parsed.ambushesWonCount : 0;
   state.secretEggsFound = Array.isArray(parsed.secretEggsFound) ? parsed.secretEggsFound : [];
 
-  if (parsed.lastKnownPos && typeof parsed.lastKnownPos.lat === "number" && typeof parsed.lastKnownPos.lon === "number") {
-    state.lat = parsed.lastKnownPos.lat;
-    state.lon = parsed.lastKnownPos.lon;
-  }
+  state.lat = null;
+  state.lon = null;
+  state.hasRealGps = false;
+  state.gpsStartedAt = Date.now();
+  state.gpsGraceDone = false;
 
   rotateSeaWeatherIfNeeded(Date.now(), false);
   syncDailyTracker(Date.now());

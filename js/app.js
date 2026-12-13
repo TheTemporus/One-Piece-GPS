@@ -8,7 +8,9 @@ import {
 } from "./state.js";
 import {
   checkEasterEggs,
+  closeSheet,
   formatRemainingMs,
+  getAudioContext,
   getCurrentWeatherObj,
   playFeedback,
   setCurrentActiveTab,
@@ -24,6 +26,7 @@ import {
   openClassicRadarModal,
   renderDailyRoute,
   renderMemories,
+  renderSupplyPosts,
   renderTerritories,
   startGpsWatch,
   startMapUiLoops,
@@ -32,13 +35,14 @@ import {
   updateHud
 } from "./map-ui.js";
 import {
+  cancelMinigame,
   ensureSupplyPostsAround,
   generateChests,
   getDiceRemainingMs,
-  maybeTriggerRandomBusterCall,
-  stepEnemiesPatrol,
-  triggerDenDenMushiFlash
+  pruneExpiredSupplyPosts,
+  stepEnemiesPatrol
 } from "./encounters.js";
+import { isMinigameActive } from "./minigames.js";
 import {
   renderConfigSheet,
   renderInventorySheet,
@@ -47,9 +51,15 @@ import {
 } from "./sheets.js";
 
 window.formatRemainingMs = formatRemainingMs;
+window.cancelMinigame = cancelMinigame;
+window.closeSheet = closeSheet;
 
 const ENEMY_PATROL_INTERVAL_MS = 4500;
 let compassTapCount = 0;
+
+function hasCoords(lat, lon) {
+  return typeof lat === "number" && typeof lon === "number" && !Number.isNaN(lat) && !Number.isNaN(lon);
+}
 
 function setActiveTab(tab) {
   setCurrentActiveTab(tab || null);
@@ -72,13 +82,15 @@ function setActiveTab(tab) {
   syncMapFloatingButtons();
 }
 
+document.addEventListener("pointerdown", () => {
+  if (state.soundFeedback) {
+    getAudioContext();
+  }
+}, { passive: true });
+
 document.getElementById("modalBackdrop")?.addEventListener("click", e => {
   if (e.target === document.getElementById("modalBackdrop")) {
-    if (typeof window.cancelMinigame === "function") {
-      window.cancelMinigame();
-    } else {
-      document.getElementById("modalBackdrop")?.classList.remove("open");
-    }
+    cancelMinigame(false, isMinigameActive());
   }
 });
 
@@ -91,6 +103,10 @@ document.querySelectorAll(".dock-btn").forEach(btn => {
 });
 
 document.getElementById("centerBtn")?.addEventListener("click", () => {
+  if (!hasCoords(state.lat, state.lon)) {
+    showToast("Esperando señal GPS para centrar el mapa");
+    return;
+  }
   map.setView([state.lat, state.lon], 16);
   enableDeviceCompass();
   showToast("Centrado en tu posición");
@@ -101,15 +117,17 @@ document.getElementById("respawnBtn")?.addEventListener("click", () => {
   const rem = getDiceRemainingMs(now);
   if (rem > 0) {
     syncDiceVisibility(now);
-    showToast(`🎲 Dado en enfriamiento · Espera ${window.formatRemainingMs ? window.formatRemainingMs(rem) : Math.ceil(rem / 1000) + "s"}`);
+    showToast(`🎲 Dado en enfriamiento · Espera ${formatRemainingMs(rem)}`);
+    return;
+  }
+  if (!state.hasRealGps || !state.gpsGraceDone || !hasCoords(state.lat, state.lon)) {
+    showToast("Espera a tener señal GPS real (y los 20 s de gracia) para tirar el dado");
     return;
   }
   state.lastDiceRollAt = now;
   syncDiceVisibility(now);
   saveProgress();
-  void generateChests(8, false);
-  void maybeTriggerRandomBusterCall();
-  triggerDenDenMushiFlash();
+  void generateChests(10, false);
 });
 
 document.getElementById("logposeBar")?.addEventListener("click", () => {
@@ -138,10 +156,20 @@ setInterval(() => {
     playFeedback("weather");
     showToast(`🌦️ Cambio de clima (15 min): ${wObj.emoji} ${wObj.name}`);
   }
-  if (state.autoRespawn) {
-    const activeOpen = (state.chests || []).filter(c => !c.opened).length;
-    if (activeOpen < 4) {
-      void generateChests(5, true);
+
+  const prunedPosts = pruneExpiredSupplyPosts();
+  if (prunedPosts > 0) {
+    renderSupplyPosts();
+    saveProgress();
+  }
+
+  if (state.hasRealGps && state.gpsGraceDone && hasCoords(state.lat, state.lon)) {
+    void ensureSupplyPostsAround(state.lat, state.lon);
+    if (state.autoRespawn) {
+      const activeOpen = (state.chests || []).filter(c => !c.opened).length;
+      if (activeOpen < 5) {
+        void generateChests(6, true);
+      }
     }
   }
 }, AUTO_SPAWN_INTERVAL_MS);
@@ -155,7 +183,6 @@ loadSave();
 applyPointerVisualStyle();
 renderTerritories();
 renderMemories();
-void ensureSupplyPostsAround(state.lat, state.lon);
 renderDailyRoute();
 updateHud();
 checkEasterEggs("start");

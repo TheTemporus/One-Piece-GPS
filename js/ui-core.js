@@ -1,5 +1,4 @@
 import {
-  CREW_DEX_POOL,
   DEVIL_FRUIT_CATALOG,
   SEA_WEATHER_EVENTS,
   WANTED_TIERS,
@@ -30,7 +29,6 @@ let audioCtx = null;
 let currentActiveTab = null;
 
 let onSyncDockActiveState = () => {};
-let onSyncMapFloatingButtons = () => {};
 let onAfterSheetOpen = () => {};
 let onAfterSheetClose = () => {};
 let onBeforeCancelMinigame = () => {};
@@ -38,15 +36,9 @@ let onWeatherVisualSync = () => {};
 let onTerritoryReachBonus = () => 0;
 let onResolvePlaceLabel = () => ({ placeName: "Ubicación", coordsText: "" });
 let onDistanceMeters = () => 999999;
-let onRenderChests = () => {};
-let onRenderTerritories = () => {};
-let onRenderMemories = () => {};
-let onRenderSupplyPosts = () => {};
-let onRenderDailyRoute = () => {};
 
 export function registerUiCoreHooks(hooks = {}) {
   if (typeof hooks.onSyncDockActiveState === "function") onSyncDockActiveState = hooks.onSyncDockActiveState;
-  if (typeof hooks.onSyncMapFloatingButtons === "function") onSyncMapFloatingButtons = hooks.onSyncMapFloatingButtons;
   if (typeof hooks.onAfterSheetOpen === "function") onAfterSheetOpen = hooks.onAfterSheetOpen;
   if (typeof hooks.onAfterSheetClose === "function") onAfterSheetClose = hooks.onAfterSheetClose;
   if (typeof hooks.onBeforeCancelMinigame === "function") onBeforeCancelMinigame = hooks.onBeforeCancelMinigame;
@@ -54,11 +46,6 @@ export function registerUiCoreHooks(hooks = {}) {
   if (typeof hooks.onTerritoryReachBonus === "function") onTerritoryReachBonus = hooks.onTerritoryReachBonus;
   if (typeof hooks.onResolvePlaceLabel === "function") onResolvePlaceLabel = hooks.onResolvePlaceLabel;
   if (typeof hooks.onDistanceMeters === "function") onDistanceMeters = hooks.onDistanceMeters;
-  if (typeof hooks.onRenderChests === "function") onRenderChests = hooks.onRenderChests;
-  if (typeof hooks.onRenderTerritories === "function") onRenderTerritories = hooks.onRenderTerritories;
-  if (typeof hooks.onRenderMemories === "function") onRenderMemories = hooks.onRenderMemories;
-  if (typeof hooks.onRenderSupplyPosts === "function") onRenderSupplyPosts = hooks.onRenderSupplyPosts;
-  if (typeof hooks.onRenderDailyRoute === "function") onRenderDailyRoute = hooks.onRenderDailyRoute;
 }
 
 export function getCurrentActiveTab() {
@@ -184,6 +171,7 @@ export function unlockFunnyAchievement(achId) {
 }
 
 export function checkEasterEggs(context = "tick") {
+  if (!state.hasRealGps || !state.gpsGraceDone) return;
   const now = new Date();
   const hh = now.getHours();
   const mm = now.getMinutes();
@@ -328,7 +316,8 @@ export function showMapPointBuffsSheet(lat, lon) {
   const terrBonus = onTerritoryReachBonus();
   const activeRadius = getActiveOpenRadius(terrBonus);
   const placeInfo = onResolvePlaceLabel(lat, lon, state.customLandmarks, state.territories);
-  const distFromPlayer = Math.round(onDistanceMeters(state.lat, state.lon, lat, lon));
+  const hasPos = state.hasRealGps && typeof state.lat === "number" && typeof state.lon === "number";
+  const distFromPlayer = hasPos ? `${Math.round(onDistanceMeters(state.lat, state.lon, lat, lon))} m` : "Sin GPS";
 
   const insideTerr = (state.territories || []).find(t => {
     if (typeof t.lat !== "number" || typeof t.lon !== "number") return false;
@@ -353,7 +342,7 @@ export function showMapPointBuffsSheet(lat, lon) {
     <div class="card-row">
       <div>
         <div class="card-title">📍 ${escapeHtml(placeInfo.placeName)}</div>
-        <div class="card-sub">🌐 ${escapeHtml(placeInfo.coordsText)} · A <strong>${distFromPlayer} m</strong> de tu posición · Radio de apertura: <strong>${activeRadius} m</strong></div>
+        <div class="card-sub">🌐 ${escapeHtml(placeInfo.coordsText)} · Distancia: <strong>${escapeHtml(distFromPlayer)}</strong> · Radio de apertura: <strong>${activeRadius} m</strong></div>
       </div>
     </div>
     <div class="card-row">

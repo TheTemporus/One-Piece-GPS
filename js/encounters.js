@@ -11,6 +11,7 @@ import {
   RELIC_CATALOG,
   SHOP_ITEMS,
   SUPPLY_COOLDOWN_MS,
+  SUPPLY_POST_LIFETIME_MS,
   UNIFIED_TITLES_AND_ACHIEVEMENTS,
   defaultMissions,
   getActiveOpenRadius,
@@ -22,10 +23,12 @@ import {
   getRelicBonuses,
   getSevenDayCycleInfo,
   getPortDiscountFactor,
+  getTerritoryConquestCost,
   getTerritoryRadiusForLevel,
   getWantedTier,
   isPortRushHourActive,
   hasCrewPerk,
+  pruneExpiredSupplyPostsList,
   pruneMemoriesSmart,
   saveProgress,
   state,
@@ -146,6 +149,12 @@ export function cancelMinigame(skipCloseSheet = false, notifyCancel = true) {
   if (notifyCancel) {
     showToast("Encuentro aplazado (sigue en el mapa)");
   }
+}
+
+export function pruneExpiredSupplyPosts(nowTs = Date.now()) {
+  const before = Array.isArray(state.supplyPosts) ? state.supplyPosts.length : 0;
+  state.supplyPosts = pruneExpiredSupplyPostsList(state.supplyPosts, nowTs);
+  return Math.max(0, before - state.supplyPosts.length);
 }
 
 // ==========================================
@@ -301,7 +310,7 @@ async function triggerBusterCall() {
       title: `🚨 Buster Call: ${enc.name}`,
       lat: pt.lat,
       lon: pt.lon,
-      rarity: { ...enc, mult: enc.mult * 1.25, penalty: Math.round(enc.penalty * 1.25) },
+      rarity: { ...enc, mult: enc.mult * 1.15, penalty: Math.round(enc.penalty * 1.25) },
       opened: false,
       isBusterCall: true
     });
@@ -311,7 +320,7 @@ async function triggerBusterCall() {
   updateHud();
   saveProgress();
   playFeedback("trap");
-  showToast("🚨 ¡BUSTER CALL ALEATORIO! ¡2 patrullas extra con botín x1.25 durante 4 min!");
+  showToast("🚨 ¡BUSTER CALL ALEATORIO! ¡2 patrullas extra con botín x1.15 durante 4 min!");
 }
 
 export function maybeTriggerRandomBusterCall() {
@@ -390,9 +399,13 @@ export function getSupplyRemainingMs(post) {
 }
 
 export async function ensureSupplyPostsAround(lat, lon) {
-  const existing = state.supplyPosts || [];
+  const now = Date.now();
+  pruneExpiredSupplyPosts(now);
+
+  const existing = (state.supplyPosts || []).filter(p => !p.expiresAt || p.expiresAt > now);
   const nearbyCount = existing.filter(p => distanceMeters(lat, lon, p.lat, p.lon) < 950).length;
-  if (nearbyCount >= 3) {
+  if (nearbyCount >= 4) {
+    state.supplyPosts = existing.slice(0, 24);
     renderSupplyPosts();
     return;
   }
@@ -404,30 +417,34 @@ export async function ensureSupplyPostsAround(lat, lon) {
     osmStops = [];
   }
   const fallbackNames = ["Faro de Avituallamiento", "Muelle de Suministros", "Atalaya del Grand Line", "Puesto de Logística"];
-  const toCreate = 3 - nearbyCount;
+  const toCreate = 4 - nearbyCount;
 
   for (let i = 0; i < toCreate; i++) {
     const candidate = osmStops[i];
     if (candidate) {
       existing.unshift({
-        id: `post_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 5)}`,
+        id: `post_${now}_${i}_${Math.random().toString(36).slice(2, 5)}`,
         name: candidate.name,
         lat: candidate.lat,
         lon: candidate.lon,
         stopKind: candidate.stopKind || "pizza",
         emoji: candidate.emoji || "🍕",
-        lastSpinAt: 0
+        lastSpinAt: 0,
+        createdAt: now,
+        expiresAt: now + SUPPLY_POST_LIFETIME_MS
       });
     } else {
       const pt = randomPointAround(lat, lon, 90, 340);
       existing.unshift({
-        id: `post_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 5)}`,
+        id: `post_${now}_${i}_${Math.random().toString(36).slice(2, 5)}`,
         name: `${fallbackNames[(existing.length + i) % fallbackNames.length]} #${existing.length + i + 1}`,
         lat: pt.lat,
         lon: pt.lon,
         stopKind: "harbor",
         emoji: "⚓",
-        lastSpinAt: 0
+        lastSpinAt: 0,
+        createdAt: now,
+        expiresAt: now + SUPPLY_POST_LIFETIME_MS
       });
     }
   }
@@ -442,29 +459,34 @@ function getStopEggBonus(post) {
     return {
       eggId: "stop_meat_feast",
       label: "¡Carne en hueso para Luffy! Festín de pizzería",
-      bonusBerries: 25
+      bonusBerries: 20
     };
   }
   if (post?.stopKind === "hairdresser" || low.includes("peluquer")) {
     return {
       eggId: "stop_sanji_haircut",
       label: "¡Peinado de gala para Sanji! Estilo impecable en la peluquería",
-      bonusBerries: 20
+      bonusBerries: 15
     };
   }
   if (post?.stopKind === "supermarket" || low.includes("supermercado")) {
     return {
       eggId: "stop_nami_sale",
       label: "¡Nami encontró una oferta flash en el supermercado!",
-      bonusBerries: 22
+      bonusBerries: 18
     };
   }
   return null;
 }
 
 export function spinSupplyPost(postId) {
+  pruneExpiredSupplyPosts();
   const post = (state.supplyPosts || []).find(p => p.id === postId);
-  if (!post) return;
+  if (!post) {
+    showToast("Esta parada ya caducó (15 min) · Busca una nueva en el mapa");
+    renderSupplyPosts();
+    return;
+  }
   const dist = distanceMeters(state.lat, state.lon, post.lat, post.lon);
   const openRadius = getActiveOpenRadius() + 15;
   if (dist > openRadius) {
@@ -502,11 +524,11 @@ export function spinSupplyPost(postId) {
     activePokestopTimer = null;
     post.lastSpinAt = Date.now();
     state.postsSpunToday = (state.postsSpunToday || 0) + 1;
-    const sanjiBonus = hasCrewPerk("sanji_sake") ? 15 : 0;
+    const sanjiBonus = hasCrewPerk("sanji_sake") ? 10 : 0;
     const relicPostBonus = getRelicBonuses().postBonus || 0;
     const eggBonus = getStopEggBonus(post);
     const extraEggBerries = eggBonus && !(state.secretEggsFound || []).includes(eggBonus.eggId) ? eggBonus.bonusBerries : 0;
-    const berriesGain = 40 + Math.floor(Math.random() * 30) + sanjiBonus + relicPostBonus + extraEggBerries;
+    const berriesGain = 24 + Math.floor(Math.random() * 18) + sanjiBonus + relicPostBonus + extraEggBerries;
     state.berries += berriesGain;
 
     let itemMsg = "";
@@ -559,9 +581,71 @@ export function spinSupplyPost(postId) {
   }, 1150);
 }
 
-export function openSupplyPostModal(postId) {
+export function conquerSupplyPostTerritory(postId) {
+  pruneExpiredSupplyPosts();
   const post = (state.supplyPosts || []).find(p => p.id === postId);
-  if (!post) return;
+  if (!post) {
+    showToast("Ese puesto ya caducó o no existe");
+    return;
+  }
+  const existing = (state.territories || []).find(t => t.postId === post.id);
+  if (existing) {
+    showToast("Ya reclamaste un territorio en esta parada");
+    return;
+  }
+  if ((state.territories || []).length >= MAX_TERRITORIES) {
+    showToast(`Has alcanzado el máximo de territorios (${MAX_TERRITORIES})`);
+    return;
+  }
+
+  const dist = distanceMeters(state.lat, state.lon, post.lat, post.lon);
+  const openRadius = getActiveOpenRadius() + 15;
+  if (dist > openRadius) {
+    showToast(`Acércate más a la parada (${Math.round(dist)} m / máx. ${openRadius} m)`);
+    return;
+  }
+
+  const cost = getTerritoryConquestCost((state.territories || []).length);
+  if (state.berries < cost) {
+    showToast(`Necesitas ${cost} Berries para reclamar este territorio`);
+    return;
+  }
+
+  state.berries -= cost;
+  state.territoriesClaimedToday = (state.territoriesClaimedToday || 0) + 1;
+  const initRadius = getTerritoryRadiusForLevel(1);
+  state.territories.unshift({
+    id: `terr_post_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+    postId: post.id,
+    name: `Territorio de ${post.name}`,
+    customName: "",
+    lat: post.lat,
+    lon: post.lon,
+    radius: initRadius,
+    level: 1,
+    income: 30,
+    pendingInvestment: 0,
+    lastTributeDay: null
+  });
+  state.territories = state.territories.slice(0, MAX_TERRITORIES);
+
+  updateMissionProgress(null, false, false);
+  playFeedback("open");
+  saveProgress();
+  renderTerritories();
+  updateHud();
+  closeSheet();
+  showToast(`🏴‍☠️ Territorio reclamado en ${post.name} (Nv.1 · ${initRadius} m)`);
+}
+
+export function openSupplyPostModal(postId) {
+  pruneExpiredSupplyPosts();
+  const post = (state.supplyPosts || []).find(p => p.id === postId);
+  if (!post) {
+    showToast("Esta parada expiró tras 15 min · Se generarán nuevas");
+    renderSupplyPosts();
+    return;
+  }
   clearPokestopTimer();
   const d = Math.round(distanceMeters(state.lat, state.lon, post.lat, post.lon));
   const openRadius = getActiveOpenRadius() + 15;
@@ -570,6 +654,9 @@ export function openSupplyPostModal(postId) {
   const ready = rem <= 0;
   const glyph = post.emoji || "⚓";
   const safeId = escapeJsAttr(post.id);
+  const alreadyClaimed = (state.territories || []).some(t => t.postId === post.id);
+  const conquestCost = getTerritoryConquestCost((state.territories || []).length);
+  const lifeLeftMs = Math.max(0, (post.expiresAt || ((post.createdAt || Date.now()) + SUPPLY_POST_LIFETIME_MS)) - Date.now());
 
   openSheet(`
     <div class="sheet-head">
@@ -577,7 +664,7 @@ export function openSupplyPostModal(postId) {
       <button class="close-btn" onclick="cancelMinigame()">✕</button>
     </div>
     <div class="card-sub" style="margin-top:0;margin-bottom:10px;">
-      Distancia: <strong>${d} m</strong> (alcance: ${openRadius} m) · ${ready ? "✅ Lista para girar" : `⏳ Enfriamiento: ${formatRemainingMs(rem)}`}
+      Distancia: <strong>${d} m</strong> (alcance: ${openRadius} m) · ${ready ? "✅ Lista para girar" : `⏳ Enfriamiento: ${formatRemainingMs(rem)}`} · ⌛ Caduca en ${formatRemainingMs(lifeLeftMs)}
     </div>
     <div class="pokestop-arena" id="pokestopArena">
       <div class="pokestop-halo"></div>
@@ -592,6 +679,7 @@ export function openSupplyPostModal(postId) {
     </div>
     <div class="control-row">
       <button class="btn-gold" style="flex:1;" ${(!ready || !inReach) ? "disabled" : ""} onclick="spinSupplyPost('${safeId}')">${!inReach ? `Acércate (${d} m)` : (ready ? "🎡 Girar medallón" : `Enfriamiento (${formatRemainingMs(rem)})`)}</button>
+      <button class="btn-secondary" ${(!inReach || alreadyClaimed || state.berries < conquestCost) ? "disabled" : ""} onclick="conquerSupplyPostTerritory('${safeId}')">${alreadyClaimed ? "🏴‍☠️ Ya reclamada" : `🏴‍☠️ Territorio (${conquestCost} 💰)`}</button>
       <button class="btn-secondary" onclick="closeSheet()">Cerrar</button>
     </div>
   `);
@@ -660,13 +748,13 @@ function claimTerritoryForEnemyChest(chest) {
     t => distanceMeters(t.lat, t.lon, chest.lat, chest.lon) < 95
   );
   const zoneName = `Bastión de ${chest.title}`;
-  const income = 45;
+  const income = 35;
   state.territoriesClaimedToday = (state.territoriesClaimedToday || 0) + 1;
 
   if (existingIdx >= 0) {
     const prev = state.territories[existingIdx];
     prev.level = (prev.level || 1) + 1;
-    prev.income = (prev.income || 25) + 15;
+    prev.income = (prev.income || 25) + 12;
     prev.radius = getTerritoryRadiusForLevel(prev.level);
     renderTerritories();
     return `Territorio reforzado Nv.${prev.level} (${prev.radius}m · +${prev.income} Berries)`;
@@ -714,7 +802,7 @@ export function upgradeTerritory(terrId) {
   }
   state.berries -= cost;
   t.level = (t.level || 1) + 1;
-  t.income = (t.income || 25) + 20;
+  t.income = (t.income || 25) + 15;
   t.radius = getTerritoryRadiusForLevel(t.level);
   playFeedback("open");
   saveProgress();
@@ -744,12 +832,12 @@ export function investInTerritoryTribute(terrId) {
     return;
   }
   t.pendingInvestment = (t.pendingInvestment || 0) + stake;
-  t.income = (t.income || 25) + 10;
+  t.income = (t.income || 25) + 8;
   playFeedback("open");
   saveProgress();
   updateHud();
   onRenderInventorySheet();
-  showToast(`📈 Reinversión exitosa en ${getTerritoryDisplayName(t)} (+10 💰 tributo base y +${stake} 💰 en próximo cobro)`);
+  showToast(`📈 Reinversión exitosa en ${getTerritoryDisplayName(t)} (+8 💰 tributo base y +${stake} 💰 en próximo cobro)`);
 }
 
 export function collectTerritoryTribute(terrId) {
@@ -770,8 +858,8 @@ export function collectTerritoryTribute(terrId) {
     return;
   }
 
-  const frankyBonus = hasCrewPerk("franky_ship") ? 8 : 0;
-  const invBonus = t.pendingInvestment ? Math.round((t.pendingInvestment || 0) * 1.4) : 0;
+  const frankyBonus = hasCrewPerk("franky_ship") ? 6 : 0;
+  const invBonus = t.pendingInvestment ? Math.round((t.pendingInvestment || 0) * 1.3) : 0;
   const hadLowBerries = state.berries < 50;
   const total = (t.income || 25) + frankyBonus + invBonus;
 
@@ -789,21 +877,21 @@ export function collectTerritoryTribute(terrId) {
 
 function pickEncounter(forcedId = null) {
   if (forcedId === "gold") {
-    return { kind: "chest", id: "gold", name: "Cofre de Oro", emoji: "👑", badge: "badge-gold", mult: 5, penalty: 90 };
+    return { kind: "chest", id: "gold", name: "Cofre de Oro", emoji: "👑", badge: "badge-gold", mult: 4.2, penalty: 95 };
   }
   if (forcedId === "enemy") {
     const e = ENEMY_TEMPLATES[Math.floor(Math.random() * ENEMY_TEMPLATES.length)];
-    return { kind: "enemy", id: "enemy", name: e.name, emoji: e.emoji, badge: "badge-enemy", mult: e.mult, penalty: e.penalty };
+    return { kind: "enemy", id: "enemy", name: e.name, emoji: e.emoji, badge: "badge-enemy", mult: e.mult * 0.85, penalty: e.penalty };
   }
   const r = Math.random();
   if (r < 0.28) {
     const e = ENEMY_TEMPLATES[Math.floor(Math.random() * ENEMY_TEMPLATES.length)];
-    return { kind: "enemy", id: "enemy", name: e.name, emoji: e.emoji, badge: "badge-enemy", mult: e.mult, penalty: e.penalty };
+    return { kind: "enemy", id: "enemy", name: e.name, emoji: e.emoji, badge: "badge-enemy", mult: e.mult * 0.85, penalty: e.penalty };
   }
-  if (r < 0.64) return { kind: "chest", id: "wood", name: "Cofre de Madera", emoji: "📦", badge: "badge-wood", mult: 1, penalty: 60 };
-  if (r < 0.84) return { kind: "chest", id: "silver", name: "Cofre de Plata", emoji: "🧰", badge: "badge-silver", mult: 2.5, penalty: 85 };
-  if (r < 0.93) return { kind: "chest", id: "gold", name: "Cofre de Oro", emoji: "👑", badge: "badge-gold", mult: 5, penalty: 110 };
-  return { kind: "chest", id: "cursed", name: "Cofre Maldito Marina", emoji: "☠️", badge: "badge-cursed", mult: 6.5, penalty: 150 };
+  if (r < 0.65) return { kind: "chest", id: "wood", name: "Cofre de Madera", emoji: "📦", badge: "badge-wood", mult: 0.9, penalty: 60 };
+  if (r < 0.84) return { kind: "chest", id: "silver", name: "Cofre de Plata", emoji: "🧰", badge: "badge-silver", mult: 2.0, penalty: 85 };
+  if (r < 0.875) return { kind: "chest", id: "gold", name: "Cofre de Oro", emoji: "👑", badge: "badge-gold", mult: 4.2, penalty: 115 };
+  return { kind: "chest", id: "cursed", name: "Cofre Maldito Marina", emoji: "☠️", badge: "badge-cursed", mult: 5.2, penalty: 150 };
 }
 
 function maybeRollAmbush(chest) {
@@ -883,7 +971,7 @@ export function startTreasureChain(fromShop = false) {
   }
   state.lastTreasureChainDay = getLocalDayKey();
   const totalSteps = 3;
-  const rewardBonus = fromShop ? 140 : 120;
+  const rewardBonus = fromShop ? 105 : 90;
   void (async () => {
     await spawnChainNextStep(state.lat, state.lon, 1, totalSteps, rewardBonus);
     const firstNode = state.chests.find(c => c.id === state.activeChain?.chestId);
@@ -915,22 +1003,22 @@ function evaluateFunnyMilestones(won, chest) {
       id: "fm_night_owl",
       title: "Capitán Noctámbulo",
       condition: (state.funnyCounters.lateNightChests || 0) >= 3,
-      reward: 60,
-      msg: "🦉 ¡Reto tonto: 3 cofres de madrugada! (+60 💰)"
+      reward: 45,
+      msg: "🦉 ¡Reto tonto: 3 cofres de madrugada! (+45 💰)"
     },
     {
       id: "fm_round_100",
       title: "Obsesión por la Cifra Redonda",
       condition: (state.funnyCounters.roundBerriesHits || 0) >= 3,
-      reward: 55,
-      msg: "🎯 ¡Reto tonto: 3 veces clavando cifra exacta de centenas! (+55 💰)"
+      reward: 40,
+      msg: "🎯 ¡Reto tonto: 3 veces clavando cifra exacta de centenas! (+40 💰)"
     },
     {
       id: "fm_speed_walker",
       title: "Piernas de Brook",
       condition: (state.funnyCounters.quickChainWins || 0) >= 2,
-      reward: 70,
-      msg: "⚡ ¡Reto tonto: paseo rápido encadenado! (+70 💰)"
+      reward: 50,
+      msg: "⚡ ¡Reto tonto: paseo rápido encadenado! (+50 💰)"
     }
   ];
 
@@ -982,7 +1070,8 @@ export function lowerWantedProfile() {
   showToast(`🕶️ Perfil rebajado (-${cost} Berries). Nuevo nivel: ${getWantedTier().title}`);
 }
 
-export async function generateChests(count = 8, appendMode = false) {
+export async function generateChests(count = 10, appendMode = false) {
+  pruneExpiredSupplyPosts();
   const names = [
     "Arrecife Perdido", "Caleta del Vigía", "Cueva del Trueno",
     "Islote de Sal", "Ensenada Pirata", "Roca del Capitán",
@@ -1144,6 +1233,7 @@ export function finalizeEncounter(chest, won, reasonText = "") {
       showToast(`🛡️ ¡Escudo de Tripulación activado! (${reasonText || "Derrota anulada"})`);
       return;
     }
+    chest.opened = true;
     const chopperMult = hasCrewPerk("chopper_herb") ? 0.9 : 1.0;
     const fruitBonuses = getDevilFruitBonuses(chest);
     const relicBonuses = getRelicBonuses(chest);
@@ -1162,9 +1252,10 @@ export function finalizeEncounter(chest, won, reasonText = "") {
     }
     playFeedback("trap");
     updateMissionProgress(chest.rarity.id, false, isEnemy);
+    renderChests();
     saveProgress();
     updateHud();
-    showToast(`💥 ${reasonText || "Derrota"}: -${pen} Berries${stakeUsed > 0 ? ` (incl. apuesta ${stakeUsed})` : ""} · Racha reiniciada`);
+    showToast(`💥 ${reasonText || "Derrota"}: -${pen} Berries${stakeUsed > 0 ? ` (incl. apuesta ${stakeUsed})` : ""} · Encuentro perdido`);
     return;
   }
 
@@ -1181,7 +1272,7 @@ export function finalizeEncounter(chest, won, reasonText = "") {
     state.doubleLootCharges = Math.max(0, state.doubleLootCharges - 1);
   }
 
-  const frenzyBonusPct = state.frenzyCharges > 0 ? 20 : 0;
+  const frenzyBonusPct = state.frenzyCharges > 0 ? 15 : 0;
   if (state.frenzyCharges > 0) {
     state.frenzyCharges = Math.max(0, state.frenzyCharges - 1);
   }
@@ -1194,42 +1285,42 @@ export function finalizeEncounter(chest, won, reasonText = "") {
     state.quickWalkStreak = 1;
   }
   state.lastEncounterAt = nowWalkTs;
-  const quickWalkBonus = (state.quickWalkStreak || 0) >= 2 ? Math.min(45, (state.quickWalkStreak - 1) * 12) : 0;
+  const quickWalkBonus = (state.quickWalkStreak || 0) >= 2 ? Math.min(30, (state.quickWalkStreak - 1) * 8) : 0;
 
   if (!Array.isArray(state.recentExploreSpots)) state.recentExploreSpots = [];
   const isFirstVisitSpot = !state.recentExploreSpots.some(
     o => typeof o.lat === "number" && typeof o.lon === "number" && distanceMeters(o.lat, o.lon, chest.lat, chest.lon) < 180
   );
-  const firstVisitPct = isFirstVisitSpot ? 15 : 0;
+  const firstVisitPct = isFirstVisitSpot ? 12 : 0;
   state.recentExploreSpots.push({ lat: chest.lat, lon: chest.lon, at: nowWalkTs });
   if (state.recentExploreSpots.length > 30) {
     state.recentExploreSpots = state.recentExploreSpots.slice(-30);
   }
 
-  const sealedBonus = chest.sealedBoost ? 35 : (chest.sealedForced ? -10 : 0);
-  const ambushBonusPct = chest.isAmbush ? 25 : 0;
+  const sealedBonus = chest.sealedBoost ? 25 : (chest.sealedForced ? -10 : 0);
+  const ambushBonusPct = chest.isAmbush ? 20 : 0;
 
   const protectedMemoriesCount = (state.openedRecord || []).filter(m => m.pinned || m.highlight).length;
-  const memoryBonusPct = Math.min(15, Math.floor(protectedMemoriesCount / 2));
-  const crewBonusPct = Math.min(20, (state.collectedCrew || []).length * 2);
+  const memoryBonusPct = Math.min(12, Math.floor(protectedMemoriesCount / 2));
+  const crewBonusPct = Math.min(18, (state.collectedCrew || []).length * 2);
   let crewRolePct = 0;
   if (!isEnemy && hasCrewPerk("luffy_spark")) crewRolePct += 4;
-  if (isEnemy && hasCrewPerk("zoro_blade")) crewRolePct += 8;
-  if (hasCrewPerk("brook_soul")) crewRolePct += Math.min(16, state.streakCount * 2);
-  if (hasCrewPerk("jinbe_sea")) crewRolePct += 5;
-  if (hasCrewPerk("sunny_figure")) crewRolePct += 6;
+  if (isEnemy && hasCrewPerk("zoro_blade")) crewRolePct += 6;
+  if (hasCrewPerk("brook_soul")) crewRolePct += Math.min(14, state.streakCount * 2);
+  if (hasCrewPerk("jinbe_sea")) crewRolePct += 4;
+  if (hasCrewPerk("sunny_figure")) crewRolePct += 5;
 
   const weatherObj = getCurrentWeatherObj();
-  const baseReward = Math.round(95 * (chest.rarity.mult || 1));
-  const robinBonus = chest.chainMeta && hasCrewPerk("robin_poneglyph") ? 25 : 0;
+  const baseReward = Math.round(62 * (chest.rarity.mult || 1));
+  const robinBonus = chest.chainMeta && hasCrewPerk("robin_poneglyph") ? 20 : 0;
   const relicBonusesWin = getRelicBonuses(chest);
   const titleObjWin = getEquippedTitleObj();
   const titleLootPct = titleObjWin?.lootPct || 0;
-  const chainBonus = chest.chainMeta ? (chest.chainMeta.isFinal ? (chest.chainMeta.rewardBonus || 120) : 45) + robinBonus + (relicBonusesWin.chainBonus || 0) : 0;
-  const stakeWinBonus = stakeUsed > 0 ? Math.round(stakeUsed * 1.5) : 0;
+  const chainBonus = chest.chainMeta ? (chest.chainMeta.isFinal ? (chest.chainMeta.rewardBonus || 90) : 35) + robinBonus + (relicBonusesWin.chainBonus || 0) : 0;
+  const stakeWinBonus = stakeUsed > 0 ? Math.round(stakeUsed * 1.35) : 0;
   const fruitBonusesWin = getDevilFruitBonuses(chest);
   const totalMult = (1 + (state.lootBonusPct + frenzyBonusPct + memoryBonusPct + crewBonusPct + crewRolePct + firstVisitPct + ambushBonusPct + fruitBonusesWin.lootBonusPct + relicBonusesWin.lootBonusPct + titleLootPct) / 100) * sakeMult * (weatherObj.berryMult || 1) * (wanted.lootMult || 1);
-  const reward = Math.max(10, Math.round(baseReward * totalMult) + chainBonus + stakeWinBonus + quickWalkBonus + sealedBonus);
+  const reward = Math.max(8, Math.round(baseReward * totalMult) + chainBonus + stakeWinBonus + quickWalkBonus + sealedBonus);
   state.berries += reward;
   state.bestSingleLoot = Math.max(state.bestSingleLoot || 0, reward);
 
@@ -1328,10 +1419,10 @@ export function finalizeEncounter(chest, won, reasonText = "") {
   const funnyMilestoneMsg = evaluateFunnyMilestones(true, chest);
   const tagBits = [
     territoryMsg || "",
-    isFirstVisitSpot ? "🆕 +15%" : "",
+    isFirstVisitSpot ? "🆕 +12%" : "",
     quickWalkBonus > 0 ? `⚡ Paseo x${state.quickWalkStreak} +${quickWalkBonus}` : "",
-    chest.sealedBoost ? "🔓 Cerrojo +35" : (chest.sealedForced ? "🔒 Forzado -10" : ""),
-    chest.isAmbush ? "⚠️ +25%" : "",
+    chest.sealedBoost ? "🔓 Cerrojo +25" : (chest.sealedForced ? "🔒 Forzado -10" : ""),
+    chest.isAmbush ? "⚠️ +20%" : "",
     stakeWinBonus > 0 ? `🎲 +${stakeWinBonus}` : ""
   ].filter(Boolean).join(" · ");
   showToast(`+${reward} Berries${tagBits ? ` (${tagBits})` : ""}${crewMsg}${fruitMsg}${pointerMsg}${flashMsg}${buggyQuip}${funnyMilestoneMsg}${extraMsg}${chainMsg}`);
@@ -1361,14 +1452,14 @@ export function openChest(chestId) {
   if (chest.isSealed && !chest.sealedForced && !chest.sealedBoost) {
     const safeId = escapeJsAttr(chest.id);
     const hasMagnet = (state.inventory.magnet || 0) > 0;
-    const calmLabel = hasMagnet ? "🧲 Usar 1 Imán (+35 💰)" : "🔓 Forzar con calma 25 💰 (+35 💰)";
+    const calmLabel = hasMagnet ? "🧲 Usar 1 Imán (+25 💰)" : "🔓 Forzar con calma 25 💰 (+25 💰)";
     const canCalm = hasMagnet || state.berries >= 25;
     openSheet(`
       <div class="sheet-head">
         <h3 style="margin:0;">🔒 ${escapeHtml(chest.title)}</h3>
         <button class="close-btn" onclick="cancelMinigame()">✕</button>
       </div>
-      <p class="card-sub" style="margin-top:4px;">Este cofre tiene un cierre raro: si lo fuerzas directo pierdes -10 💰 al cobrar, pero si lo abres con calma te llevas +35 💰 extra.</p>
+      <p class="card-sub" style="margin-top:4px;">Este cofre tiene un cierre raro: si lo fuerzas directo pierdes -10 💰 al cobrar, pero si lo abres con calma te llevas +25 💰 extra.</p>
       <div class="control-row">
         <button class="btn-secondary" onclick="forceOpenSealedChest('${safeId}', false)">⚡ Forzar ya (-10 💰)</button>
         <button class="btn-gold" ${!canCalm ? "disabled" : ""} onclick="forceOpenSealedChest('${safeId}', true)">${escapeHtml(calmLabel)}</button>
@@ -1388,12 +1479,12 @@ export function openChest(chestId) {
         <h3 style="margin:0;">${escapeHtml(chest.isAmbush ? "⚠️" : chest.rarity.emoji)} ${escapeHtml(chest.title)}</h3>
         <button class="close-btn" onclick="cancelMinigame()">✕</button>
       </div>
-      <p class="card-sub" style="margin-top:4px;">${escapeHtml(chest.rarity.name)}${chest.isAmbush ? " · ¡Emboscada (+25% botín / +20% riesgo)!" : ""} · ${isFirstVisitSpot ? "🆕 Zona nueva (+15% botín)" : "Zona explorada"}</p>
+      <p class="card-sub" style="margin-top:4px;">${escapeHtml(chest.rarity.name)}${chest.isAmbush ? " · ¡Emboscada (+20% botín / +20% riesgo)!" : ""} · ${isFirstVisitSpot ? "🆕 Zona nueva (+12% botín)" : "Zona explorada"}</p>
       <p class="card-sub">¿Quieres jugar normal o meter un reto <strong>A Todo o Nada</strong> con extra de Berries si ganas?</p>
       <div class="control-row">
         <button class="btn-gold" onclick="launchEncounterMinigame('${safeId}', 0)">Entrar normal</button>
-        <button class="btn-secondary" ${!canStake50 ? "disabled" : ""} onclick="launchEncounterMinigame('${safeId}', 50)">🎲 Apostar 50 (+75)</button>
-        <button class="btn-secondary" ${!canStake100 ? "disabled" : ""} onclick="launchEncounterMinigame('${safeId}', 100)">🔥 Apostar 100 (+150)</button>
+        <button class="btn-secondary" ${!canStake50 ? "disabled" : ""} onclick="launchEncounterMinigame('${safeId}', 50)">🎲 Apostar 50 (+67)</button>
+        <button class="btn-secondary" ${!canStake100 ? "disabled" : ""} onclick="launchEncounterMinigame('${safeId}', 100)">🔥 Apostar 100 (+135)</button>
       </div>
     `);
     return;
@@ -1440,7 +1531,7 @@ export function useInventoryItem(itemId) {
     saveProgress();
     updateHud();
     closeSheet();
-    showToast("🍖 ¡Cebo de Marea Salvaje! +4 encuentros y +20% Berries en 2 victorias");
+    showToast("🍖 ¡Cebo de Marea Salvaje! +4 encuentros y +15% Berries en 2 victorias");
   }
 }
 
@@ -1499,12 +1590,12 @@ export function buyShopEntry(entryId) {
       onRenderShopSheet();
       showToast(`🎁 ¡Nuevo emblema: ${shiny ? "✨ " : ""}${pick.name}!`);
     } else {
-      state.berries += 120;
+      state.berries += 100;
       playFeedback("open");
       saveProgress();
       updateHud();
       onRenderShopSheet();
-      showToast("🎁 Ya tienes los 10 emblemas: reembolso de +120 Berries");
+      showToast("🎁 Ya tienes los 10 emblemas: reembolso de +100 Berries");
     }
   } else if (entry.type === "loot_upgrade") {
     if (state.lootBonusPct >= 45) {

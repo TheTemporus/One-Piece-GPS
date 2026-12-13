@@ -48,7 +48,6 @@ import {
   getMemoryPlaceText,
   getShowMemoryPins,
   isPointerUnlocked,
-  map,
   openRadiusCircle,
   renderChests,
   renderDailyRoute,
@@ -89,9 +88,6 @@ import {
   useInventoryItem
 } from "./encounters.js";
 
-// ==========================================
-// 3. PANEL Y ESTADÍSTICAS DEL JUGADOR
-// ==========================================
 function buildPlayerStatsBlockHtml() {
   const ownedCrew = (state.collectedCrew || []).length;
   const ownedFruits = (state.devilFruits || []).length;
@@ -99,7 +95,7 @@ function buildPlayerStatsBlockHtml() {
   const ownedTerr = (state.territories || []).length;
   const unlockedTitles = UNIFIED_TITLES_AND_ACHIEVEMENTS.filter(t => t.check(state)).length;
   const bestAccTxt = typeof state.bestAccuracy === "number" ? `±${Math.round(state.bestAccuracy)} m` : "—";
-  const currAccTxt = state.hasRealGps && typeof state.accuracy === "number" ? `±${Math.round(state.accuracy)} m` : "SIM";
+  const currAccTxt = state.hasRealGps && typeof state.accuracy === "number" ? `±${Math.round(state.accuracy)} m` : "SIN GPS";
 
   return `
     <details class="accordion-box" open>
@@ -296,8 +292,9 @@ export function renderInventorySheet() {
   const terrList = state.territories || [];
   const terrHtml = terrList.length
     ? terrList.map(t => {
-        const rad = t.radius || getTerritoryRadiusForLevel(t.level || 1);
-        const dist = (typeof t.lat === "number" && typeof t.lon === "number")
+        const rad = getTerritoryRadiusForLevel(t.level || 1);
+        t.radius = rad;
+        const dist = (state.hasRealGps && typeof t.lat === "number" && typeof t.lon === "number")
           ? Math.round(distanceMeters(state.lat, state.lon, t.lat, t.lon))
           : null;
         const inZone = typeof dist === "number" && dist <= rad;
@@ -328,7 +325,7 @@ export function renderInventorySheet() {
           </div>
         `;
       }).join("")
-    : `<p class="card-sub">Aún no has conquistado territorios. Gana a enemigos en el mapa para reclamar zonas.</p>`;
+    : `<p class="card-sub">Aún no has conquistado territorios. Conquista paradas en el mapa para reclamar zonas (5 m base + 5 m/nivel) y tócalas en el mapa para gestionarlas.</p>`;
 
   const crewOwned = state.collectedCrew || [];
   const crewHtml = CREW_DEX_POOL.map(c => {
@@ -399,6 +396,7 @@ export function renderInventorySheet() {
   const filteredMemories = getFilteredMemories();
   const memFilterMode = getMemoryFilterMode();
   const showMemPins = getShowMemoryPins();
+  const maxMemoryCap = MAX_MEMORY_BASE + (state.territories || []).length * 10;
   const memHtml = filteredMemories.length
     ? filteredMemories.slice(0, 35).map(item => {
         const realIdx = allMemories.indexOf(item);
@@ -476,7 +474,7 @@ export function renderInventorySheet() {
     </details>
 
     <details class="accordion-box">
-      <summary>🗺️ Recuerdos en el Mapa (${allMemories.length}/${MAX_MEMORY_BASE})</summary>
+      <summary>🗺️ Recuerdos en el Mapa (${allMemories.length}/${maxMemoryCap})</summary>
       <div class="accordion-body">
         <div class="control-row" style="margin-top:0;margin-bottom:8px;">
           <button class="btn-secondary" onclick="toggleMemoryPinsOnMap()">${showMemPins ? "Ocultar chinchetas" : "Mostrar chinchetas"}</button>
@@ -506,7 +504,7 @@ export function renderShopSheet(activeCategory = "all") {
     : SHOP_ITEMS.filter(s => s.category === activeCategory);
 
   const itemsHtml = filtered.map(item => {
-    const isMaxLoot = item.type === "loot_upgrade" && state.lootBonusPct >= 45;
+    const isMaxLoot = item.type === "loot_upgrade" && state.lootBonusPct >= 36;
     const discPrice = Math.max(10, Math.round(item.price * getPortDiscountFactor()));
     const hasDisc = discPrice < item.price;
     const canAfford = state.berries >= discPrice && !isMaxLoot;
@@ -641,14 +639,14 @@ export function renderConfigSheet() {
         </select>
       </div>
       <div class="cfg-item">
-        <label for="cfgAutoRespawn">Auto-reposición (5 min)</label>
+        <label for="cfgAutoRespawn">Dado (5m) / Auto (~500m)</label>
         <select id="cfgAutoRespawn">
           <option value="1" ${state.autoRespawn ? "selected" : ""}>Activado</option>
           <option value="0" ${!state.autoRespawn ? "selected" : ""}>Desactivado</option>
         </select>
       </div>
       <div class="cfg-item">
-        <label>Rotación del clima</label>
+        <label>Clima actual (${escapeHtml(curWeather.emoji)} ${escapeHtml(curWeather.name)})</label>
         <div class="card-sub" style="margin-top:2px;">Automática cada 15 min</div>
       </div>
       <div class="cfg-item">
@@ -706,6 +704,10 @@ function setGpsPointerStyle(styleId) {
 }
 
 function addCustomLandmarkHere() {
+  if (!state.hasRealGps || typeof state.lat !== "number" || typeof state.lon !== "number") {
+    showToast("Espera a tener señal GPS real para marcar un hito");
+    return;
+  }
   const input = document.getElementById("customLandmarkName");
   const name = (input?.value || "").trim();
   if (!name) {
@@ -804,7 +806,13 @@ function saveConfigFromSheet() {
   updateHud();
   closeSheet();
   showToast("Ajustes guardados");
-  if (Math.abs(state.radiusMeters - prevRadius) >= 100) {
+  if (
+    Math.abs(state.radiusMeters - prevRadius) >= 100 &&
+    state.gpsGraceDone &&
+    state.hasRealGps &&
+    typeof state.lat === "number" &&
+    typeof state.lon === "number"
+  ) {
     void generateChests(8, false);
   }
 }
