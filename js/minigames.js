@@ -1,5 +1,10 @@
 let activeTimers = [];
 let activeCleanups = [];
+let minigameActive = false;
+
+export function isMinigameActive() {
+  return Boolean(minigameActive);
+}
 
 function trackTimer(id, kind = "interval") {
   activeTimers.push({ id, kind });
@@ -11,6 +16,7 @@ function trackCleanup(fn) {
 }
 
 export function clearActiveMinigame() {
+  minigameActive = false;
   for (const t of activeTimers) {
     if (t.kind === "timeout") clearTimeout(t.id);
     else clearInterval(t.id);
@@ -675,6 +681,7 @@ const CHEST_MINIGAME_BY_RANK = {
 
 export function startRandomMinigame(chest, { openSheet, closeSheet, finalizeEncounter, showToast }) {
   clearActiveMinigame();
+  minigameActive = true;
   const isEnemy = chest.rarity.kind === "enemy" || Boolean(chest.isAmbush);
   const pool = isEnemy
     ? ENEMY_MINIGAME_POOL
