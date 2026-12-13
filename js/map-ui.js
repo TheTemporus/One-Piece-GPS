@@ -320,9 +320,9 @@ map.getContainer().addEventListener("touchend", () => {
 }, { passive: true });
 
 export function handleMapLongPress(lat, lon) {
-  const radarActive = Boolean(state.localRadarActiveUntil && Date.now() < state.localRadarActiveUntil);
-  if (!radarActive) {
-    showToast("📡 Mantener pulsado en el mapa requiere tener activo el Radar Local de Caleta (comprable en Tienda/Equipo)");
+  const charges = state.localRadarCharges || 0;
+  if (charges <= 0) {
+    showToast("📡 Mantener pulsado en el mapa requiere tener 1 carga activa del Radar Local de Caleta");
     return;
   }
   state.localRadarCenter = { lat, lon };
@@ -342,7 +342,7 @@ export function handleMapLongPress(lat, lon) {
     c => !c.opened && c.rarity?.kind !== "enemy" && hasValidCoords(c.lat, c.lon) && distanceMeters(lat, lon, c.lat, c.lon) <= 95
   );
   if (!nearbyTreasures.length) {
-    showToast("📡 Escaneo local (95 m): no hay tesoros dentro de este radio");
+    showToast("📡 Escaneo local (95 m): no hay tesoros dentro de este radio (carga conservada)");
     return;
   }
 
@@ -364,11 +364,11 @@ export function handleMapLongPress(lat, lon) {
 
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin:0;">📡 Radar Local de Caleta (95 m)</h3>
+      <h3 style="margin:0;">📡 Radar Local de Caleta (95 m · 1 uso)</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
     </div>
     <div class="card-sub" style="margin-top:0;margin-bottom:10px;">
-      Tesoros detectados dentro del radio de 95 m: <strong>${nearbyTreasures.length}</strong>
+      Tesoros detectados dentro del radio de 95 m: <strong>${nearbyTreasures.length}</strong> · Cargas: <strong>${charges}</strong>
     </div>
     ${rowsHtml}
   `);
@@ -377,8 +377,15 @@ export function handleMapLongPress(lat, lon) {
 export function collectTreasureFromLocalRadar(chestId) {
   const chest = (state.chests || []).find(c => c.id === chestId && !c.opened);
   if (!chest) return;
+  state.localRadarCharges = Math.max(0, (state.localRadarCharges || 0) - 1);
+  state.localRadarActiveUntil = 0;
+  if (state.localRadarCharges <= 0) {
+    localRadarLayerGroup.clearLayers();
+  }
   closeSheet();
-  onFinalizeEncounter(chest, true, "Recogido mediante Radar Local");
+  saveProgress();
+  updateHud();
+  onFinalizeEncounter(chest, true, "Recogido mediante Radar Local (1 uso)");
 }
 
 export function renderDailyRoute() {
@@ -709,7 +716,7 @@ export function renderBuffs() {
   if (state.streakCount > 0) chips.push({ text: `🔥 Racha ${state.streakCount}`, cls: "", detailKey: "cycle" });
   if (state.doubleLootCharges > 0) chips.push({ text: `🍶 x2 (${state.doubleLootCharges})`, cls: "gold-tag", detailKey: "rum" });
   if (state.frenzyCharges > 0) chips.push({ text: `🍖 +20% (${state.frenzyCharges})`, cls: "gold-tag", detailKey: "frenzy" });
-  if (state.localRadarActiveUntil && Date.now() < state.localRadarActiveUntil) chips.push({ text: `📡 Radar 95m`, cls: "shield-tag", detailKey: "local_radar" });
+  if ((state.localRadarCharges || 0) > 0) chips.push({ text: `📡 Radar (${state.localRadarCharges})`, cls: "shield-tag", detailKey: "local_radar" });
   if (state.lootBonusPct > 0) chips.push({ text: `⚓ +${state.lootBonusPct}%`, cls: "", detailKey: "loot_up" });
   strip.innerHTML = chips.map(c => `<span class="buff-tag ${escapeHtml(c.cls)}" data-detail-key="${escapeHtml(c.detailKey)}">${escapeHtml(c.text)}</span>`).join("");
   strip.querySelectorAll("[data-detail-key]").forEach(el => {
@@ -1137,5 +1144,7 @@ registerUiCoreHooks({
   },
   onTerritoryReachBonus: getTerritoryReachBonus,
   onResolvePlaceLabel: resolvePlaceLabel,
-  onDistanceMeters: distanceMeters
+  onDistanceMeters: distanceMeters,
+  onPointerStyleChange: applyPointerVisualStyle,
+  onHudSync: updateHud
 });

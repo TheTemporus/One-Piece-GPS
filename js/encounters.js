@@ -83,6 +83,7 @@ const BUSTER_CALL_COOLDOWN_MS = 18 * 60 * 1000;
 let lastRandomBusterCallAt = 0;
 let activePokestopTimer = null;
 let isClosingSheetInternally = false;
+let activeManagedTerritoryId = null;
 
 let onRenderMissionsSheet = () => {};
 let onRenderInventorySheet = () => {};
@@ -114,6 +115,13 @@ export function registerEncounterSheetHooks(hooks = {}) {
   if (typeof hooks.onRenderShopSheet === "function") onRenderShopSheet = hooks.onRenderShopSheet;
 }
 
+function refreshTerritoryViews(terrId = activeManagedTerritoryId) {
+  onRenderInventorySheet();
+  if (terrId && activeManagedTerritoryId === terrId && (state.territories || []).some(t => t.id === terrId)) {
+    openTerritoryManageSheet(terrId);
+  }
+}
+
 export function getDiceRemainingMs(nowTs = Date.now()) {
   const lastRoll = Number(state.lastDiceRollAt || 0);
   if (!Number.isFinite(lastRoll) || lastRoll <= 0) return 0;
@@ -137,6 +145,7 @@ export function clearPokestopTimer() {
 export function cancelMinigame(skipCloseSheet = false, notifyCancel = true) {
   clearActiveMinigame();
   clearPokestopTimer();
+  activeManagedTerritoryId = null;
   state.allInStake = 0;
   if (!skipCloseSheet && !isClosingSheetInternally) {
     isClosingSheetInternally = true;
@@ -161,7 +170,7 @@ export function pruneExpiredSupplyPosts(nowTs = Date.now()) {
 // 1B. FILTRO ANTI-MAR (OVERPASS + OSM) Y PATRULLA DE ENEMIGOS
 // ==========================================
 const WATER_CHECK_RADIUS_M = 28;
-const OVERPASS_TIMEOUT_MS = 2200;
+const OVERPASS_TIMEOUT_MS = 950;
 const waterCheckCache = new Map();
 
 function offsetLatLonMeters(lat, lon, distMeters, bearingDeg) {
@@ -189,16 +198,16 @@ async function hasWaterNearPointOverpass(lat, lon, radiusM = WATER_CHECK_RADIUS_
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return false;
   }
-  const key = `${lat.toFixed(4)}_${lon.toFixed(4)}_${radiusM}`;
+  const key = `${lat.toFixed(3)}_${lon.toFixed(3)}_${radiusM}`;
   if (waterCheckCache.has(key)) {
     const cached = waterCheckCache.get(key);
-    if (Date.now() - cached.at < 10 * 60 * 1000) return cached.hasWater;
+    if (Date.now() - cached.at < 15 * 60 * 1000) return cached.hasWater;
   }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), OVERPASS_TIMEOUT_MS);
   try {
-    const query = `[out:json][timeout:2];(way(around:${radiusM},${lat},${lon})["natural"="water"];way(around:${radiusM},${lat},${lon})["waterway"];relation(around:${radiusM},${lat},${lon})["natural"="water"];);out ids 1;`;
+    const query = `[out:json][timeout:1];(way(around:${radiusM},${lat},${lon})["natural"="water"];way(around:${radiusM},${lat},${lon})["waterway"];relation(around:${radiusM},${lat},${lon})["natural"="water"];);out ids 1;`;
     const res = await fetch("https://overpass-api.de/api/interpreter", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
@@ -211,6 +220,7 @@ async function hasWaterNearPointOverpass(lat, lon, radiusM = WATER_CHECK_RADIUS_
     waterCheckCache.set(key, { hasWater: found, at: Date.now() });
     return found;
   } catch (_) {
+    waterCheckCache.set(key, { hasWater: false, at: Date.now() });
     return false;
   } finally {
     clearTimeout(timer);
@@ -232,33 +242,29 @@ async function isLikelyOnLand(lat, lon, osmPool = []) {
   return !hasWater;
 }
 
-async function pickLandPointAround(centerLat, centerLon, minR = 65, maxR = 260, osmPool = null) {
-  let pool = Array.isArray(osmPool) ? osmPool : [];
-  if (!pool.length && state.snapToOsm) {
-    try {
-      pool = await fetchOsmCandidates(centerLat, centerLon, Math.max(maxR, 300));
-    } catch (_) {
-      pool = [];
-    }
-  }
+async function pickLandPointAround(centerLat, centerLon, minR = 65, maxR = 260, osmPool = null, allowNetworkCheck = true) {
+  const pool = Array.isArray(osmPool) ? osmPool : [];
 
-  const roadCandidates = pool.filter(pt => {
-    const d = distanceMeters(centerLat, centerLon, pt.lat, pt.lon);
-    return d >= Math.min(25, minR * 0.5) && d <= maxR;
-  });
-
-  const shuffledRoads = [...roadCandidates].sort(() => Math.random() - 0.5);
-  for (const cand of shuffledRoads.slice(0, 5)) {
-    if (await isLikelyOnLand(cand.lat, cand.lon, pool)) {
-      return { lat: cand.lat, lon: cand.lon };
+  if (pool.length > 0) {
+    const roadCandidates = pool.filter(pt => {
+      const d = distanceMeters(centerLat, centerLon, pt.lat, pt.lon);
+      return d >= Math.min(25, minR * 0.5) && d <= maxR;
+    });
+    if (roadCandidates.length > 0) {
+      const pick = roadCandidates[Math.floor(Math.random() * roadCandidates.length)];
+      if (!allowNetworkCheck || !(await hasWaterNearPointOverpass(pick.lat, pick.lon, WATER_CHECK_RADIUS_M))) {
+        return { lat: pick.lat, lon: pick.lon };
+      }
     }
   }
 
   let fallbackPt = randomPointAround(centerLat, centerLon, minR, maxR);
-  for (let attempt = 0; attempt < 4; attempt++) {
+  if (!allowNetworkCheck) return fallbackPt;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
     const candidate = randomPointAround(centerLat, centerLon, minR, maxR);
     fallbackPt = candidate;
-    if (await isLikelyOnLand(candidate.lat, candidate.lon, pool)) {
+    if (!(await hasWaterNearPointOverpass(candidate.lat, candidate.lon, WATER_CHECK_RADIUS_M))) {
       return candidate;
     }
   }
@@ -303,7 +309,7 @@ async function triggerBusterCall() {
   const now = Date.now();
   state.busterCallUntil = now + 4 * 60 * 1000;
   for (let i = 0; i < 2; i++) {
-    const pt = await pickLandPointAround(state.lat, state.lon, 65, 220);
+    const pt = await pickLandPointAround(state.lat, state.lon, 65, 220, null, true);
     const enc = pickEncounter("enemy");
     state.chests.unshift({
       id: `buster_${now}_${i}`,
@@ -685,6 +691,67 @@ export function openSupplyPostModal(postId) {
   `);
 }
 
+export function openTerritoryManageSheet(terrId) {
+  syncDailyTracker();
+  const t = (state.territories || []).find(x => x.id === terrId);
+  if (!t) {
+    showToast("Territorio no encontrado");
+    return;
+  }
+  activeManagedTerritoryId = t.id;
+  const today = getLocalDayKey();
+  const lvl = t.level || 1;
+  const rad = getTerritoryRadiusForLevel(lvl);
+  t.radius = rad;
+  const upgradeCost = lvl * 140;
+  const investStake = 25;
+  const dist = (typeof state.lat === "number" && typeof state.lon === "number" && typeof t.lat === "number" && typeof t.lon === "number")
+    ? Math.round(distanceMeters(state.lat, state.lon, t.lat, t.lon))
+    : null;
+  const inside = typeof dist === "number" && dist <= rad;
+  const tributeClaimedToday = t.lastTributeDay === today;
+  const frankyBonus = hasCrewPerk("franky_ship") ? 6 : 0;
+  const invBonus = t.pendingInvestment ? Math.round((t.pendingInvestment || 0) * 1.3) : 0;
+  const estTribute = (t.income || 25) + frankyBonus + invBonus;
+  const safeId = escapeJsAttr(t.id);
+  const currentCustom = escapeHtml(t.customName || "");
+
+  openSheet(`
+    <div class="sheet-head">
+      <h3 style="margin:0;">🏴‍☠️ ${escapeHtml(getTerritoryDisplayName(t))}</h3>
+      <button class="close-btn" onclick="cancelMinigame(false, false)">✕</button>
+    </div>
+    <div class="card-row" style="border-color:rgba(16,185,129,0.5);background:rgba(16,185,129,0.1);">
+      <div>
+        <div class="card-title">Nivel ${lvl} · Radio ${rad} m · Tributo base +${t.income || 25} 💰</div>
+        <div class="card-sub">
+          Distancia actual: <strong>${typeof dist === "number" ? `${dist} m` : "Sin GPS"}</strong> · ${inside ? "✅ Estás dentro del territorio" : "📍 Fuera del radio"}<br/>
+          Reinversión acumulada: <strong>+${t.pendingInvestment || 0} 💰</strong> · Tributo estimado hoy: <strong>+${estTribute} 💰</strong> (${tributeClaimedToday ? "Ya cobrado hoy" : "Disponible"})
+        </div>
+      </div>
+    </div>
+    <div class="card-row" style="margin-top:8px;">
+      <div style="flex:1;">
+        <div class="card-title">✏️ Nombre del territorio</div>
+        <div class="control-row" style="margin-top:6px;">
+          <input type="text" data-terr-input="${safeId}" value="${currentCustom}" placeholder="${escapeHtml(t.name || "Nombre personalizado")}" style="flex:1;min-width:160px;padding:8px 10px;border-radius:8px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.75);color:#f8fafc;" />
+          <button class="btn-secondary" onclick="renameTerritory('${safeId}')">Guardar nombre</button>
+        </div>
+      </div>
+    </div>
+    <div class="control-row" style="margin-top:10px;">
+      <button class="btn-gold" ${state.berries < upgradeCost ? "disabled" : ""} onclick="upgradeTerritory('${safeId}')">⬆️ Mejorar Nv.${lvl + 1} (${upgradeCost} 💰)</button>
+      <button class="btn-secondary" ${state.berries < investStake ? "disabled" : ""} onclick="investInTerritoryTribute('${safeId}')">📈 Reinvertir (${investStake} 💰)</button>
+      <button class="btn-secondary" ${(!inside || tributeClaimedToday) ? "disabled" : ""} onclick="collectTerritoryTribute('${safeId}')">💰 Cobrar tributo (+${estTribute})</button>
+    </div>
+    <div class="control-row" style="margin-top:8px;">
+      <button class="btn-secondary" onclick="focusTerritoryMarkerOnMap('${safeId}')">🎯 Centrar en mapa</button>
+      <button class="btn-secondary" onclick="closeSheet()">Cerrar</button>
+    </div>
+  `);
+}
+window.openTerritoryManageSheet = openTerritoryManageSheet;
+
 function tryCatchCrewMember(chest) {
   if (!Array.isArray(state.collectedCrew)) state.collectedCrew = [];
   const isEnemy = chest.rarity.kind === "enemy";
@@ -787,7 +854,7 @@ export function renameTerritory(terrId) {
   saveProgress();
   renderTerritories();
   updateHud();
-  onRenderInventorySheet();
+  refreshTerritoryViews(terrId);
   showToast(val ? `✏️ Nombre guardado: ${val}` : "✏️ Nombre personalizado restablecido");
 }
 
@@ -808,7 +875,7 @@ export function upgradeTerritory(terrId) {
   saveProgress();
   renderTerritories();
   updateHud();
-  onRenderInventorySheet();
+  refreshTerritoryViews(terrId);
   showToast(`🏴‍☠️ ${getTerritoryDisplayName(t)} subió a Nv.${t.level} (${t.radius}m · +${t.income} Berries tributo)`);
 }
 
@@ -827,7 +894,7 @@ export function investInTerritoryTribute(terrId) {
     playFeedback("trap");
     saveProgress();
     updateHud();
-    onRenderInventorySheet();
+    refreshTerritoryViews(terrId);
     showToast(`🏴‍☠️ ¡Asalto pirata en ${getTerritoryDisplayName(t)}! Perdiste los ${stake} 💰 invertidos`);
     return;
   }
@@ -836,7 +903,7 @@ export function investInTerritoryTribute(terrId) {
   playFeedback("open");
   saveProgress();
   updateHud();
-  onRenderInventorySheet();
+  refreshTerritoryViews(terrId);
   showToast(`📈 Reinversión exitosa en ${getTerritoryDisplayName(t)} (+8 💰 tributo base y +${stake} 💰 en próximo cobro)`);
 }
 
@@ -871,7 +938,7 @@ export function collectTerritoryTribute(terrId) {
   playFeedback("open");
   saveProgress();
   updateHud();
-  onRenderInventorySheet();
+  refreshTerritoryViews(terrId);
   showToast(`🏴‍☠️ Tributo de ${getTerritoryDisplayName(t)}: +${total} Berries`);
 }
 
@@ -914,7 +981,7 @@ function maybeRollAmbush(chest) {
 }
 
 async function spawnChainNextStep(fromLat, fromLon, nextStep, totalSteps, rewardBonus) {
-  const pt = await pickLandPointAround(fromLat, fromLon, 90, 230);
+  const pt = await pickLandPointAround(fromLat, fromLon, 90, 230, null, true);
   const isFinal = nextStep >= totalSteps;
   const enc = isFinal ? pickEncounter("gold") : pickEncounter("enemy");
   const node = {
@@ -981,7 +1048,6 @@ export function startTreasureChain(fromShop = false) {
   return true;
 }
 
-
 function evaluateFunnyMilestones(won, chest) {
   if (!state.funnyCounters || typeof state.funnyCounters !== "object") {
     state.funnyCounters = { lateNightChests: 0, roundBerriesHits: 0, quickChainWins: 0 };
@@ -1016,7 +1082,7 @@ function evaluateFunnyMilestones(won, chest) {
     {
       id: "fm_speed_walker",
       title: "Piernas de Brook",
-      condition: (state.funnyCounters.quickChainWins || 0) >= 2,
+      condition: (state.quickWalkStreak || 0) >= 2,
       reward: 50,
       msg: "⚡ ¡Reto tonto: paseo rápido encadenado! (+50 💰)"
     }
@@ -1070,7 +1136,7 @@ export function lowerWantedProfile() {
   showToast(`🕶️ Perfil rebajado (-${cost} Berries). Nuevo nivel: ${getWantedTier().title}`);
 }
 
-export async function generateChests(count = 10, appendMode = false) {
+export async function generateChests(count = 30, appendMode = false) {
   pruneExpiredSupplyPosts();
   const names = [
     "Arrecife Perdido", "Caleta del Vigía", "Cueva del Trueno",
@@ -1089,9 +1155,10 @@ export async function generateChests(count = 10, appendMode = false) {
   const generated = [];
   const recentlyOpened = state.openedRecord || [];
   for (let i = 0; i < count; i++) {
-    let pt = await pickLandPointAround(state.lat, state.lon, 75, state.radiusMeters, candidates);
-    if (recentlyOpened.some(o => distanceMeters(o.lat, o.lon, pt.lat, pt.lon) < 28)) {
-      pt = await pickLandPointAround(state.lat, state.lon, 95, state.radiusMeters, candidates);
+    const checkNet = i < 4;
+    let pt = await pickLandPointAround(state.lat, state.lon, 65, state.radiusMeters, candidates, checkNet);
+    if (recentlyOpened.some(o => distanceMeters(o.lat, o.lon, pt.lat, pt.lon) < 24)) {
+      pt = await pickLandPointAround(state.lat, state.lon, 85, state.radiusMeters, candidates, false);
     }
     const enc = pickEncounter();
     const label = enc.kind === "enemy"
@@ -1130,7 +1197,7 @@ export async function generateChests(count = 10, appendMode = false) {
 }
 
 async function spawnGoldChestNearby() {
-  const pt = await pickLandPointAround(state.lat, state.lon, 55, 170);
+  const pt = await pickLandPointAround(state.lat, state.lon, 55, 170, null, true);
   const enc = pickEncounter("gold");
   const chest = {
     id: `gold_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -1519,19 +1586,20 @@ export function useInventoryItem(itemId) {
     showToast(hangoverMsg);
   } else if (itemId === "local_radar") {
     state.inventory.local_radar = Math.max(0, (state.inventory.local_radar || 0) - 1);
-    state.localRadarActiveUntil = Date.now() + 10 * 60 * 1000;
+    state.localRadarCharges = (state.localRadarCharges || 0) + 1;
+    state.localRadarActiveUntil = 0;
     saveProgress();
     updateHud();
     closeSheet();
-    showToast("📡 Radar Local activo (10 min): mantén pulsado un punto del mapa (radio 95 m)");
+    showToast(`📡 Radar Local preparado (1 uso): mantén pulsado un punto del mapa (95 m) y recoge 1 tesoro`);
   } else if (itemId === "frenzy_lure") {
     state.inventory.frenzy_lure = Math.max(0, (state.inventory.frenzy_lure || 0) - 1);
     state.frenzyCharges = (state.frenzyCharges || 0) + 2;
-    void generateChests(4, true);
+    void generateChests(12, true);
     saveProgress();
     updateHud();
     closeSheet();
-    showToast("🍖 ¡Cebo de Marea Salvaje! +4 encuentros y +15% Berries en 2 victorias");
+    showToast("🍖 ¡Cebo de Marea Salvaje! +12 encuentros y +15% Berries en 2 victorias");
   }
 }
 
@@ -1652,6 +1720,7 @@ registerMapUiHooks({
   onGetFilteredChests: getFilteredChests,
   onOpenChest: openChest,
   onOpenSupplyPostModal: openSupplyPostModal,
+  onOpenTerritoryModal: openTerritoryManageSheet,
   onFinalizeEncounter: finalizeEncounter,
   onGenerateChests: generateChests,
   onEnsureSupplyPostsAround: ensureSupplyPostsAround,

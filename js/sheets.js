@@ -79,6 +79,7 @@ import {
   launchEncounterMinigame,
   lowerWantedProfile,
   openSupplyPostModal,
+  openTerritoryManageSheet,
   registerEncounterSheetHooks,
   renameTerritory,
   spinSupplyPost,
@@ -309,7 +310,7 @@ export function renderInventorySheet() {
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
               <div>
                 <div class="card-title">🏴‍☠️ ${escapedName} <span class="badge badge-gold">Nv.${t.level || 1}</span> <span class="badge badge-silver">${rad} m</span></div>
-                <div class="card-sub">Tributo base: <strong>+${t.income || 25} 💰</strong> · Invertido: <strong>${invAmount} 💰</strong> (${invAmount > 0 ? `+${Math.round(invAmount * 1.4)} 💰 en próximo cobro` : "sin reinversión"}) · ${typeof dist === "number" ? `A ${dist} m (${inZone ? "✅ Dentro" : "⏳ Fuera"})` : "Sin GPS"}</div>
+                <div class="card-sub">Tributo base: <strong>+${t.income || 25} 💰</strong> · Invertido: <strong>${invAmount} 💰</strong> (${invAmount > 0 ? `+${Math.round(invAmount * 1.3)} 💰 en próximo cobro` : "sin reinversión"}) · ${typeof dist === "number" ? `A ${dist} m (${inZone ? "✅ Dentro" : "⏳ Fuera"})` : "Sin GPS"}</div>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
                 <button class="btn-secondary" onclick="focusTerritoryMarkerOnMap('${safeId}')">📍 Ver</button>
@@ -504,7 +505,7 @@ export function renderShopSheet(activeCategory = "all") {
     : SHOP_ITEMS.filter(s => s.category === activeCategory);
 
   const itemsHtml = filtered.map(item => {
-    const isMaxLoot = item.type === "loot_upgrade" && state.lootBonusPct >= 36;
+    const isMaxLoot = item.type === "loot_upgrade" && state.lootBonusPct >= 45;
     const discPrice = Math.max(10, Math.round(item.price * getPortDiscountFactor()));
     const hasDisc = discPrice < item.price;
     const canAfford = state.berries >= discPrice && !isMaxLoot;
@@ -813,7 +814,7 @@ function saveConfigFromSheet() {
     typeof state.lat === "number" &&
     typeof state.lon === "number"
   ) {
-    void generateChests(8, false);
+    void generateChests(30, false);
   }
 }
 
@@ -901,6 +902,7 @@ window.upgradeTerritory = upgradeTerritory;
 window.investInTerritoryTribute = investInTerritoryTribute;
 window.renameTerritory = renameTerritory;
 window.focusTerritoryMarkerOnMap = focusTerritoryMarkerOnMap;
+window.openTerritoryManageSheet = openTerritoryManageSheet;
 window.togglePinMemory = togglePinMemory;
 window.focusMemoryLocation = focusMemoryLocation;
 window.toggleMemoryPinsOnMap = toggleMemoryPinsOnMap;

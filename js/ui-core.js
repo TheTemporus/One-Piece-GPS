@@ -1,5 +1,6 @@
 import {
   DEVIL_FRUIT_CATALOG,
+  GPS_POINTER_STYLES,
   SEA_WEATHER_EVENTS,
   WANTED_TIERS,
   getActiveOpenRadius,
@@ -36,6 +37,8 @@ let onWeatherVisualSync = () => {};
 let onTerritoryReachBonus = () => 0;
 let onResolvePlaceLabel = () => ({ placeName: "Ubicación", coordsText: "" });
 let onDistanceMeters = () => 999999;
+let onPointerStyleChange = () => {};
+let onHudSync = () => {};
 
 export function registerUiCoreHooks(hooks = {}) {
   if (typeof hooks.onSyncDockActiveState === "function") onSyncDockActiveState = hooks.onSyncDockActiveState;
@@ -46,7 +49,22 @@ export function registerUiCoreHooks(hooks = {}) {
   if (typeof hooks.onTerritoryReachBonus === "function") onTerritoryReachBonus = hooks.onTerritoryReachBonus;
   if (typeof hooks.onResolvePlaceLabel === "function") onResolvePlaceLabel = hooks.onResolvePlaceLabel;
   if (typeof hooks.onDistanceMeters === "function") onDistanceMeters = hooks.onDistanceMeters;
+  if (typeof hooks.onPointerStyleChange === "function") onPointerStyleChange = hooks.onPointerStyleChange;
+  if (typeof hooks.onHudSync === "function") onHudSync = hooks.onHudSync;
 }
+
+export function equipPointerStyle(styleId) {
+  const list = Array.isArray(GPS_POINTER_STYLES) ? GPS_POINTER_STYLES : [];
+  const chosen = list.find(s => s.id === styleId);
+  if (!chosen) return;
+  state.pointerStyleId = chosen.id;
+  saveProgress();
+  onPointerStyleChange(chosen.id);
+  onHudSync();
+  showToast(`🧭 Estilo GPS equipado: ${chosen.name}`);
+  showWantedAndProfileSheet();
+}
+window.equipPointerStyle = equipPointerStyle;
 
 export function getCurrentActiveTab() {
   return currentActiveTab;
@@ -256,8 +274,8 @@ export function getBuffDetailText(detailKey) {
     return `🍖 Cebo de Marea Salvaje: +20% Berries en los próximos ${state.frenzyCharges || 0} encuentros ganados`;
   }
   if (detailKey === "local_radar") {
-    const rem = Math.max(0, Math.ceil(((state.localRadarActiveUntil || 0) - Date.now()) / 1000));
-    return `📡 Radar Local de Caleta activo (${rem}s): mantén pulsado un punto del mapa (95 m) para recoger tesoros`;
+    const charges = state.localRadarCharges || 0;
+    return `📡 Radar Local de Caleta (${charges} uso${charges === 1 ? "" : "s"} restante${charges === 1 ? "" : "s"}): mantén pulsado un punto del mapa (95 m) y recoge 1 tesoro`;
   }
   if (detailKey === "loot_up") {
     return `⚓ Mejora permanente de botín: +${state.lootBonusPct}% · Frutas: +${fruitBonuses.lootBonusPct}% · Reliquias: +${relicBonuses.lootBonusPct}%`;
@@ -283,6 +301,24 @@ export function showWantedAndProfileSheet() {
       }).join(" ")
     : `<span class="card-sub">Aún no has comido ninguna Fruta del Diablo. ¡Salen en cofres y combates!</span>`;
 
+  const pointerList = Array.isArray(GPS_POINTER_STYLES) ? GPS_POINTER_STYLES : [];
+  const activeStyleId = state.pointerStyleId || pointerList[0]?.id || "";
+  const pointerCardsHtml = pointerList.length
+    ? pointerList.map(st => {
+        const isEquipped = st.id === activeStyleId;
+        const safeId = escapeHtml(st.id);
+        return `
+          <div class="card-row" style="margin-top:6px;${isEquipped ? "border-color:rgba(56,189,248,0.65);background:rgba(56,189,248,0.12);" : ""}">
+            <div>
+              <div class="card-title">${escapeHtml(st.emoji || "🧭")} ${escapeHtml(st.name)} ${isEquipped ? '<span class="badge badge-gold">Equipado</span>' : ""}</div>
+              <div class="card-sub">${escapeHtml(st.desc || "Estilo de puntero GPS")}</div>
+            </div>
+            <button class="${isEquipped ? "btn-secondary" : "btn-gold"}" onclick="equipPointerStyle('${safeId}')">${isEquipped ? "Activo" : "Usar"}</button>
+          </div>
+        `;
+      }).join("")
+    : `<div class="card-sub">No hay estilos de GPS configurados en GPS_POINTER_STYLES.</div>`;
+
   openSheet(`
     <div class="sheet-head">
       <h3 style="margin:0;">${escapeHtml(wanted.emoji)} Cartel de Se Busca y Perfil</h3>
@@ -300,7 +336,11 @@ export function showWantedAndProfileSheet() {
         <div style="margin-top:6px;">${fruitsSummaryHtml}</div>
       </div>
     </div>
-    <div class="control-row">
+    <div style="margin-top:10px;">
+      <div class="card-title" style="margin-bottom:4px;">🧭 Estilos de puntero GPS</div>
+      ${pointerCardsHtml}
+    </div>
+    <div class="control-row" style="margin-top:10px;">
       <button class="btn-secondary" ${state.wantedScore <= 0 || state.berries < safeLowerCost ? "disabled" : ""} onclick="lowerWantedProfile()">🕶️ Bajar perfil (-2 pts · ${safeLowerCost} 💰)</button>
       <button class="btn-gold" onclick="closeSheet()">Seguir explorando</button>
     </div>
@@ -329,7 +369,7 @@ export function showMapPointBuffsSheet(lat, lon) {
   if (state.magnetCharges > 0) activeBuffs.push(`🧲 Imán (${state.magnetCharges} cargas · +35 m)`);
   if (state.doubleLootCharges > 0) activeBuffs.push(`🍶 Sake de Binks (${state.doubleLootCharges} cargas · x2 Berries)`);
   if (state.frenzyCharges > 0) activeBuffs.push(`🍖 Cebo de Marea Salvaje (${state.frenzyCharges} cargas · +20% Berries)`);
-  if (state.localRadarActiveUntil && Date.now() < state.localRadarActiveUntil) activeBuffs.push("📡 Radar Local activo (mantén pulsado en el mapa, 95 m)");
+  if ((state.localRadarCharges || 0) > 0) activeBuffs.push(`📡 Radar Local (${state.localRadarCharges} uso restante · 95 m)`);
   if ((state.inventory.shield || 0) > 0) activeBuffs.push(`🛡️ Escudo de Tripulación (x${state.inventory.shield})`);
   if (state.lootBonusPct > 0) activeBuffs.push(`⚓ Mejora de Botín (+${state.lootBonusPct}%)`);
   if (insideTerr) activeBuffs.push(`🏴‍☠️ Dentro de territorio: ${insideTerr.customName?.trim() || insideTerr.name} (Nv.${insideTerr.level || 1})`);

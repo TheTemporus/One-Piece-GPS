@@ -127,7 +127,7 @@ document.getElementById("respawnBtn")?.addEventListener("click", () => {
   state.lastDiceRollAt = now;
   syncDiceVisibility(now);
   saveProgress();
-  void generateChests(10, false);
+  void generateChests(30, false);
 });
 
 document.getElementById("logposeBar")?.addEventListener("click", () => {
@@ -167,8 +167,8 @@ setInterval(() => {
     void ensureSupplyPostsAround(state.lat, state.lon);
     if (state.autoRespawn) {
       const activeOpen = (state.chests || []).filter(c => !c.opened).length;
-      if (activeOpen < 5) {
-        void generateChests(6, true);
+      if (activeOpen < 15) {
+        void generateChests(18, true);
       }
     }
   }

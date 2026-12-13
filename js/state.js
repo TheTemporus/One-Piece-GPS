@@ -4,7 +4,7 @@ export const BASE_RADIUS_METERS = 35;
 export const AUTO_SPAWN_INTERVAL_MS = 5 * 60 * 1000;
 export const AUTO_RESPAWN_DISTANCE_M = 500;
 export const GPS_STARTUP_GRACE_MS = 20 * 1000;
-export const MAX_ACTIVE_NODES = 16;
+export const MAX_ACTIVE_NODES = 48;
 export const MAX_ACTIVE_POSTS = 7;
 export const MAX_MEMORY_BASE = 250;
 export const MAX_TERRITORIES = 500;
@@ -218,14 +218,14 @@ export const ITEM_CATALOG = {
     id: "local_radar",
     name: "Radar Local de Caleta",
     emoji: "📡",
-    desc: "Bufo caro: mantén pulsado un punto del mapa (radio de 95 m) y recoge tesoros dentro de ese radio.",
+    desc: "Bufo caro (1 uso): mantén pulsado un punto del mapa (radio de 95 m) y recoge tesoros dentro de ese radio.",
     usable: true
   },
   frenzy_lure: {
     id: "frenzy_lure",
     name: "Cebo de Marea Salvaje",
     emoji: "🍖",
-    desc: "Bufo caro: invoca +4 encuentros extra y sube +20% el botín en los próximos 2 combates/cofres.",
+    desc: "Bufo caro: invoca +12 encuentros extra y sube +15% el botín en los próximos 2 combates/cofres.",
     usable: true
   }
 };
@@ -263,11 +263,11 @@ export const SHOP_ITEMS = [
   },
   {
     id: "buy_local_radar",
-    name: "Radar Local de Caleta (Bufo)",
+    name: "Radar Local de Caleta (1 uso)",
     emoji: "📡",
     category: "consumable",
     price: 1150,
-    desc: "Bufo caro: mantén pulsado un punto del mapa (95 m) y recoge tesoros cercanos.",
+    desc: "Bufo caro de 1 uso: mantén pulsado un punto del mapa (95 m) y recoge tesoros cercanos.",
     type: "item",
     itemId: "local_radar"
   },
@@ -277,7 +277,7 @@ export const SHOP_ITEMS = [
     emoji: "🍖",
     category: "consumable",
     price: 1300,
-    desc: "Bufo caro: +4 encuentros y +20% Berries en 2 victorias.",
+    desc: "Bufo caro: +12 encuentros y +15% Berries en 2 victorias.",
     type: "item",
     itemId: "frenzy_lure"
   },
@@ -305,7 +305,7 @@ export const SHOP_ITEMS = [
     emoji: "⚓",
     category: "upgrade",
     price: 980,
-    desc: "Sube +12% permanente los Berries ganados (hasta +36%).",
+    desc: "Sube +15% permanente los Berries ganados (hasta +45%).",
     type: "loot_upgrade"
   },
   {
@@ -314,7 +314,7 @@ export const SHOP_ITEMS = [
     emoji: "🎁",
     category: "upgrade",
     price: 750,
-    desc: "Busca un emblema del Compendio o da +90 Berries si ya los tienes todos.",
+    desc: "Busca un emblema del Compendio o da +100 Berries si ya los tienes todos.",
     type: "crew_box"
   }
 ];
@@ -517,6 +517,7 @@ export const state = {
   magnetCharges: 0,
   doubleLootCharges: 0,
   frenzyCharges: 0,
+  localRadarCharges: 0,
   localRadarActiveUntil: 0,
   localRadarCenter: null,
   localRadarRadius: 95,
@@ -866,7 +867,6 @@ export function getActiveOpenRadius(territoryBonus = 0) {
   return Math.max(20, BASE_RADIUS_METERS + magnetBonus + namiBonus + relicBonus + weatherBonus + territoryBonus);
 }
 
-
 export function pruneExpiredSupplyPostsList(posts, nowTs = Date.now()) {
   if (!Array.isArray(posts)) return [];
   const effectiveLifetime = Number(SUPPLY_POST_LIFETIME_MS) > 0
@@ -930,6 +930,7 @@ export function exportSaveData() {
     magnetCharges: state.magnetCharges,
     doubleLootCharges: state.doubleLootCharges,
     frenzyCharges: state.frenzyCharges,
+    localRadarCharges: state.localRadarCharges,
     localRadarActiveUntil: state.localRadarActiveUntil,
     inventory: state.inventory,
     relics: state.relics,
@@ -1006,7 +1007,11 @@ export function applyLoadedSave(parsed) {
   state.magnetCharges = typeof parsed.magnetCharges === "number" ? parsed.magnetCharges : 0;
   state.doubleLootCharges = typeof parsed.doubleLootCharges === "number" ? parsed.doubleLootCharges : 0;
   state.frenzyCharges = typeof parsed.frenzyCharges === "number" ? parsed.frenzyCharges : 0;
-  state.localRadarActiveUntil = typeof parsed.localRadarActiveUntil === "number" ? parsed.localRadarActiveUntil : 0;
+  const legacyRadarActive = typeof parsed.localRadarActiveUntil === "number" && Date.now() < parsed.localRadarActiveUntil ? 1 : 0;
+  state.localRadarCharges = typeof parsed.localRadarCharges === "number"
+    ? Math.max(0, Math.round(parsed.localRadarCharges))
+    : legacyRadarActive;
+  state.localRadarActiveUntil = 0;
   state.inventory = {
     shield: parsed.inventory?.shield ?? 1,
     magnet: parsed.inventory?.magnet ?? 1,
