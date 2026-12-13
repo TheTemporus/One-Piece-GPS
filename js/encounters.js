@@ -80,6 +80,7 @@ import {
 } from "./map-ui.js";
 
 const BUSTER_CALL_COOLDOWN_MS = 18 * 60 * 1000;
+const MIN_NODE_SEPARATION_M = 48;
 let lastRandomBusterCallAt = 0;
 let activePokestopTimer = null;
 let isClosingSheetInternally = false;
@@ -269,6 +270,67 @@ async function pickLandPointAround(centerLat, centerLon, minR = 65, maxR = 260, 
     }
   }
   return fallbackPt;
+}
+
+function hasEnoughNodeSpacing(candidate, existingNodes, minSepM = MIN_NODE_SEPARATION_M) {
+  if (!candidate || typeof candidate.lat !== "number" || typeof candidate.lon !== "number") {
+    return false;
+  }
+  const nearNode = (existingNodes || []).some(n => {
+    if (!n || n.opened || typeof n.lat !== "number" || typeof n.lon !== "number") return false;
+    return distanceMeters(candidate.lat, candidate.lon, n.lat, n.lon) < minSepM;
+  });
+  if (nearNode) return false;
+
+  const nearPost = (state.supplyPosts || []).some(p => {
+    if (!p || typeof p.lat !== "number" || typeof p.lon !== "number") return false;
+    return distanceMeters(candidate.lat, candidate.lon, p.lat, p.lon) < 28;
+  });
+  return !nearPost;
+}
+
+function pickSpacedCandidate(centerLat, centerLon, minR, maxR, osmPool, existingNodes, slotIndex, totalCount) {
+  const sectorBearing = ((slotIndex * (360 / Math.max(1, totalCount))) + (Math.random() * 28 - 14) + 360) % 360;
+  const ringRatio = (slotIndex % 3) / 2;
+  const targetDist = Math.max(minR, Math.min(maxR, minR + (maxR - minR) * (0.2 + ringRatio * 0.75)));
+
+  if (Array.isArray(osmPool) && osmPool.length > 0) {
+    const inRange = osmPool.filter(pt => {
+      const d = distanceMeters(centerLat, centerLon, pt.lat, pt.lon);
+      return d >= Math.min(35, minR * 0.6) && d <= maxR;
+    });
+    if (inRange.length > 0) {
+      const scored = inRange
+        .map(pt => {
+          const b = bearingDegrees(centerLat, centerLon, pt.lat, pt.lon);
+          const angleDiff = Math.abs(((b - sectorBearing + 540) % 360) - 180);
+          const spaced = hasEnoughNodeSpacing(pt, existingNodes, MIN_NODE_SEPARATION_M);
+          const looseSpaced = hasEnoughNodeSpacing(pt, existingNodes, 28);
+          return { pt, angleDiff, spaced, looseSpaced };
+        })
+        .sort((a, b) => {
+          if (a.spaced !== b.spaced) return a.spaced ? -1 : 1;
+          if (a.looseSpaced !== b.looseSpaced) return a.looseSpaced ? -1 : 1;
+          return a.angleDiff - b.angleDiff + (Math.random() * 25 - 12.5);
+        });
+
+      const topSlice = scored.slice(0, Math.min(6, scored.length));
+      const chosen = topSlice[Math.floor(Math.random() * topSlice.length)]?.pt;
+      if (chosen) return { lat: chosen.lat, lon: chosen.lon };
+    }
+  }
+
+  let bestFallback = offsetLatLonMeters(centerLat, centerLon, targetDist, sectorBearing);
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const cand = attempt === 0
+      ? bestFallback
+      : randomPointAround(centerLat, centerLon, minR, maxR);
+    bestFallback = cand;
+    if (hasEnoughNodeSpacing(cand, existingNodes, MIN_NODE_SEPARATION_M)) {
+      return cand;
+    }
+  }
+  return bestFallback;
 }
 
 export async function stepEnemiesPatrol() {
@@ -1152,20 +1214,39 @@ export async function generateChests(count = 30, appendMode = false) {
     }
   }
 
+  const baseExisting = appendMode
+    ? (state.chests || []).filter(c => !c.opened)
+    : (state.chests || []).filter(c => !c.opened && (Boolean(c.chainMeta) || Boolean(c.isBusterCall)));
+
   const generated = [];
   const recentlyOpened = state.openedRecord || [];
+  const occupiedPool = [...baseExisting];
+
   for (let i = 0; i < count; i++) {
-    const checkNet = i < 4;
-    let pt = await pickLandPointAround(state.lat, state.lon, 65, state.radiusMeters, candidates, checkNet);
-    if (recentlyOpened.some(o => distanceMeters(o.lat, o.lon, pt.lat, pt.lon) < 24)) {
+    let pt = pickSpacedCandidate(
+      state.lat,
+      state.lon,
+      65,
+      state.radiusMeters,
+      candidates,
+      occupiedPool,
+      i,
+      count
+    );
+
+    if (
+      recentlyOpened.some(o => distanceMeters(o.lat, o.lon, pt.lat, pt.lon) < 28) ||
+      !hasEnoughNodeSpacing(pt, occupiedPool, 32)
+    ) {
       pt = await pickLandPointAround(state.lat, state.lon, 85, state.radiusMeters, candidates, false);
     }
+
     const enc = pickEncounter();
     const label = enc.kind === "enemy"
       ? enc.name
       : `${names[(i + Math.floor(Math.random() * names.length)) % names.length]}`;
     const isSealedChest = enc.kind !== "enemy" && Math.random() < 0.20;
-    generated.push({
+    const node = {
       id: `${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
       title: isSealedChest ? `🔒 ${label} (Cerradura rara)` : label,
       lat: pt.lat,
@@ -1173,26 +1254,26 @@ export async function generateChests(count = 30, appendMode = false) {
       rarity: enc,
       opened: false,
       isSealed: isSealedChest
-    });
+    };
+    generated.push(node);
+    occupiedPool.push(node);
   }
 
   if (appendMode) {
-    const existingOpen = state.chests.filter(c => !c.opened);
-    state.chests = [...existingOpen, ...generated].slice(0, MAX_ACTIVE_NODES);
+    state.chests = [...baseExisting, ...generated].slice(0, MAX_ACTIVE_NODES);
     if (!state.selectedChestId && state.chests.length > 0) {
       state.selectedChestId = state.chests[0].id;
     }
     renderChests();
     updateHud();
-    showToast(`¡+${generated.length} encuentros nuevos en la zona!`);
+    showToast(`¡+${generated.length} encuentros repartidos en la zona!`);
   } else {
-    const preservedSpecials = (state.chests || []).filter(c => !c.opened && (Boolean(c.chainMeta) || Boolean(c.isBusterCall)));
-    state.chests = [...preservedSpecials, ...generated].slice(0, MAX_ACTIVE_NODES);
+    state.chests = [...baseExisting, ...generated].slice(0, MAX_ACTIVE_NODES);
     const stillSelected = state.chests.find(c => c.id === state.selectedChestId && !c.opened);
     state.selectedChestId = stillSelected ? stillSelected.id : (state.chests[0]?.id || null);
     renderChests();
     updateHud();
-    showToast("¡Nuevos cofres y enemigos en el radar!");
+    showToast("¡Mapa renovado con mejor separación!");
   }
 }
 
