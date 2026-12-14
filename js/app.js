@@ -48,7 +48,7 @@ import {
   stepEnemyProximityAttacks,
   syncBusterCallSchedule
 } from "./encounters.js";
-import { isMinigameActive } from "./minigames.js";
+import { isMinigameActive, isRoundTransitionInProgress } from "./minigames.js";
 import {
   renderConfigSheet,
   renderInventorySheet,
@@ -69,6 +69,16 @@ let hiddenAtTs = null;
 
 function hasCoords(lat, lon) {
   return typeof lat === "number" && typeof lon === "number" && !Number.isNaN(lat) && !Number.isNaN(lon);
+}
+
+function canRunAutonomousLoops() {
+  return Boolean(
+    state.hasRealGps &&
+    state.gpsGraceDone &&
+    hasCoords(state.lat, state.lon) &&
+    !isMinigameActive() &&
+    !isRoundTransitionInProgress()
+  );
 }
 
 function checkAndResetDailyRouteIfNeeded(nowTs = Date.now()) {
@@ -162,7 +172,8 @@ document.addEventListener("visibilitychange", () => {
 document.getElementById("modalBackdrop")?.addEventListener("click", e => {
   const backdrop = document.getElementById("modalBackdrop");
   if (backdrop && e.target === backdrop) {
-    cancelMinigame(false, isMinigameActive());
+    if (isRoundTransitionInProgress()) return;
+    cancelMinigame(false, false);
   }
 });
 
@@ -238,7 +249,7 @@ setInterval(() => {
     saveProgress();
   }
 
-  if (state.hasRealGps && state.gpsGraceDone && hasCoords(state.lat, state.lon)) {
+  if (canRunAutonomousLoops()) {
     syncBusterCallSchedule(nowTs);
     void ensureSupplyPostsAround(state.lat, state.lon);
     void ensureTavernNodesAround(state.lat, state.lon);
@@ -253,11 +264,13 @@ setInterval(() => {
 }, AUTO_SPAWN_INTERVAL_MS);
 
 setInterval(() => {
-  void stepEnemiesPatrol();
+  if (!isMinigameActive() && !isRoundTransitionInProgress()) {
+    void stepEnemiesPatrol();
+  }
 }, ENEMY_PATROL_INTERVAL_MS);
 
 setInterval(() => {
-  if (state.hasRealGps && state.gpsGraceDone && hasCoords(state.lat, state.lon) && !isMinigameActive()) {
+  if (canRunAutonomousLoops()) {
     void stepEnemyProximityAttacks(Date.now());
   }
 }, PROXIMITY_CHECK_INTERVAL_MS);
