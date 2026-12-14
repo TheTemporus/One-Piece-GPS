@@ -83,6 +83,10 @@ import {
 } from "./map-ui.js";
 
 const MIN_NODE_SEPARATION_M = 48;
+const ENEMY_PROXIMITY_ATTACK_RADIUS_M = 32;
+const ENEMY_ATTACK_COOLDOWN_MS = 28000;
+const enemyAttackCooldowns = new Map();
+
 let activePokestopTimer = null;
 let isClosingSheetInternally = false;
 let activeManagedTerritoryId = null;
@@ -364,6 +368,40 @@ export async function stepEnemiesPatrol() {
     renderChests();
     updateHud();
   }
+}
+
+export function stepEnemyProximityAttacks(nowTs = Date.now()) {
+  if (!state.hasRealGps || !state.gpsGraceDone) return false;
+  if (typeof state.lat !== "number" || typeof state.lon !== "number") return false;
+  if (!Array.isArray(state.chests) || !state.chests.length) return false;
+
+  const modalOpen = Boolean(document.getElementById("modalBackdrop")?.classList.contains("open"));
+  if (modalOpen) return false;
+
+  for (const node of state.chests) {
+    if (!node || node.opened) continue;
+    const isEnemy = node.rarity?.kind === "enemy" || Boolean(node.isAmbush) || Boolean(node.rarity?.isAdmiral);
+    if (!isEnemy) continue;
+
+    const lastAtk = enemyAttackCooldowns.get(node.id) || 0;
+    if (nowTs - lastAtk < ENEMY_ATTACK_COOLDOWN_MS) continue;
+
+    const dist = distanceMeters(state.lat, state.lon, node.lat, node.lon);
+    const aggroRadius = (node.rarity?.isAdmiral || node.isAmbush)
+      ? ENEMY_PROXIMITY_ATTACK_RADIUS_M + 10
+      : ENEMY_PROXIMITY_ATTACK_RADIUS_M;
+
+    if (dist <= aggroRadius) {
+      enemyAttackCooldowns.set(node.id, nowTs);
+      node.isAmbush = true;
+      playFeedback("trap");
+      showToast(`⚔️ ¡${node.title} te ha detectado a ${Math.round(dist)} m y ataca!`);
+      launchEncounterMinigame(node.id, 0);
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function pickRandomBusterIntervalMs(nowTs = Date.now()) {
