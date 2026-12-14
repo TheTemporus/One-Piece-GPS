@@ -3,7 +3,6 @@ import {
   GPS_POINTER_STYLES,
   SEA_WEATHER_EVENTS,
   WANTED_TIERS,
-  formatMagnetRemainingMs,
   getActiveOpenRadius,
   getDevilFruitBonuses,
   getEquippedTitleObj,
@@ -263,8 +262,9 @@ export function getBuffDetailText(detailKey) {
     const now = Date.now();
     const active = isMagnetActive(now);
     const stock = state.inventory?.magnet || 0;
+    const remMs = Math.max(0, Number(state.magnetExpiresAt || 0) - now);
     const remTxt = active
-      ? ` · activo (${formatMagnetRemainingMs(state.magnetExpiresAt, now)} restantes)`
+      ? ` · activo (${formatRemainingMs(remMs)} restantes)`
       : " · inactivo (dura 5 min al activarlo)";
     return `🧲 Imán: ${stock} en inventario${remTxt} (+35 m alcance durante 5 minutos)`;
   }
@@ -372,7 +372,8 @@ export function showMapPointBuffsSheet(lat, lon) {
 
   const activeBuffs = [];
   if (isMagnetActive(now)) {
-    activeBuffs.push(`🧲 Imán (${formatMagnetRemainingMs(state.magnetExpiresAt, now)} restantes · +35 m)`);
+    const remMs = Math.max(0, Number(state.magnetExpiresAt || 0) - now);
+    activeBuffs.push(`🧲 Imán (${formatRemainingMs(remMs)} restantes · +35 m)`);
   } else if ((state.inventory?.magnet || 0) > 0) {
     activeBuffs.push(`🧲 Imán disponible (${state.inventory.magnet} · 5 min al activar · +35 m)`);
   }
