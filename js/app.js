@@ -43,7 +43,6 @@ import {
   generateChests,
   getDiceRemainingMs,
   pruneExpiredSupplyPosts,
-  pruneExpiredTavernNodes,
   stepEnemiesPatrol,
   stepEnemyProximityAttacks,
   syncBusterCallSchedule
@@ -193,14 +192,8 @@ setInterval(() => {
   }
 
   const prunedPosts = pruneExpiredSupplyPosts(nowTs);
-  const prunedTaverns = pruneExpiredTavernNodes(nowTs);
   if (prunedPosts > 0) {
     renderSupplyPosts();
-  }
-  if (prunedTaverns > 0) {
-    renderTavernNodes();
-  }
-  if (prunedPosts > 0 || prunedTaverns > 0) {
     saveProgress();
   }
 
