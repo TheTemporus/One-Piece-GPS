@@ -2,9 +2,14 @@ let activeTimers = [];
 let activeCleanups = [];
 let minigameActive = false;
 let activeRoundToken = 0;
+let isAdvancingRound = false;
 
 export function isMinigameActive() {
   return Boolean(minigameActive);
+}
+
+export function isRoundTransitionInProgress() {
+  return Boolean(isAdvancingRound);
 }
 
 function trackTimer(id, kind = "interval") {
@@ -33,6 +38,7 @@ function cleanupCurrentRoundResources() {
 
 export function clearActiveMinigame() {
   minigameActive = false;
+  isAdvancingRound = false;
   activeRoundToken += 1;
   cleanupCurrentRoundResources();
 }
@@ -117,7 +123,7 @@ const MINIGAMES = {
           </div>
           <button type="button" class="btn-gold" id="hitPulseBtn" style="width:100%;padding:12px;">¡GOLPEAR AHORA!</button>
         </div>
-      `);
+      `, false);
 
       bindCloseButton(cancel);
       const needle = document.getElementById("pulseNeedle");
@@ -179,7 +185,7 @@ const MINIGAMES = {
             <button type="button" class="duel-btn" data-move="counter"><span>⚡</span><span>Contra</span></button>
           </div>
         </div>
-      `);
+      `, false);
 
       bindCloseButton(cancel);
 
@@ -238,7 +244,7 @@ const MINIGAMES = {
               .join("")}
           </div>
         </div>
-      `);
+      `, false);
 
       bindCloseButton(cancel);
       const timerEl = document.getElementById("blitzTimer");
@@ -312,7 +318,7 @@ const MINIGAMES = {
               .join("")}
           </div>
         </div>
-      `);
+      `, false);
 
       bindCloseButton(cancel);
       const timerEl = document.getElementById("lockTimer");
@@ -374,7 +380,7 @@ const MINIGAMES = {
             ).join("")}
           </div>
         </div>
-      `);
+      `, false);
 
       bindCloseButton(cancel);
       const hitsEl = document.getElementById("huntHits");
@@ -447,7 +453,7 @@ const MINIGAMES = {
               .join("")}
           </div>
         </div>
-      `);
+      `, false);
 
       bindCloseButton(cancel);
       const statusEl = document.getElementById("shellStatus");
@@ -506,7 +512,7 @@ const MINIGAMES = {
           <div class="card-sub" id="cannonPct">Potencia: 0%</div>
           <button type="button" class="btn-gold" id="fireCannonBtn" style="width:100%;padding:12px;">MANTENER PARA CARGAR</button>
         </div>
-      `);
+      `, false);
 
       bindCloseButton(cancel);
       const btn = document.getElementById("fireCannonBtn");
@@ -582,7 +588,7 @@ const MINIGAMES = {
               .join("")}
           </div>
         </div>
-      `);
+      `, false);
 
       bindCloseButton(cancel);
       const countEl = document.getElementById("reflexCount");
@@ -656,7 +662,7 @@ const MINIGAMES = {
             ${Array.from({ length: 9 }, (_, i) => `<button type="button" class="loot-tile mine-tile" data-idx="${i}">❓</button>`).join("")}
           </div>
         </div>
-      `);
+      `, false);
 
       bindCloseButton(cancel);
       const foundEl = document.getElementById("mineFound");
@@ -727,7 +733,7 @@ export function startRandomMinigame(chest, { openSheet, closeSheet, finalizeEnco
   const cancel = () => {
     if (!minigameActive || sessionToken !== activeRoundToken) return;
     clearActiveMinigame();
-    closeSheet();
+    finalizeEncounter(chest, false, "Huiste desde el botón ✕");
   };
 
   const finish = (won, reasonText = "") => {
@@ -756,18 +762,19 @@ export function startRandomMinigame(chest, { openSheet, closeSheet, finalizeEnco
       }
 
       if (roundNum < totalRounds) {
+        isAdvancingRound = true;
         showToast(`✅ Ronda ${roundNum}/${totalRounds} superada · ¡Siguiente ronda!`);
         const nextRoundNum = roundNum + 1;
-        trackTimer(
-          setTimeout(() => {
-            if (!minigameActive || sessionToken !== activeRoundToken) return;
-            runRound(nextRoundNum, pickedKey);
-          }, 220),
-          "timeout"
-        );
+        // Timer fuera de trackTimer para que cleanupCurrentRoundResources() no lo mate al cambiar de ronda
+        setTimeout(() => {
+          if (!minigameActive || sessionToken !== activeRoundToken) return;
+          isAdvancingRound = false;
+          runRound(nextRoundNum, pickedKey);
+        }, 260);
         return;
       }
 
+      isAdvancingRound = false;
       finish(true, totalRounds > 1 ? `Superado (${totalRounds} rondas)` : reasonText);
     };
 
