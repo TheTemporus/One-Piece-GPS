@@ -1442,6 +1442,8 @@ export function conquerSupplyPostTerritory(postId) {
     showToast(`🏴‍☠️ Territorio conquistado en ${post.name} (Nv.1 · ${initRadius} m)`);
   });
 }
+window.spinSupplyPost = spinSupplyPost;
+window.conquerSupplyPostTerritory = conquerSupplyPostTerritory;
 
 export function openSupplyPostModal(postId) {
   pruneExpiredSupplyPosts();
