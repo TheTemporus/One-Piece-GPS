@@ -10,12 +10,15 @@
   --purple: #a855f7;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
 }
 
-html, body {
+html,
+body {
   margin: 0;
   padding: 0;
   width: 100%;
@@ -24,6 +27,11 @@ html, body {
   background: var(--bg-dark);
   color: var(--text);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 #map {
@@ -413,6 +421,7 @@ body.weather-calm_belt .buff-tag.weather-tag {
   justify-content: center;
   cursor: pointer;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  transition: transform 0.14s ease;
 }
 
 .fab-btn.is-hidden {
@@ -436,7 +445,7 @@ body.weather-calm_belt .buff-tag.weather-tag {
   position: fixed;
   left: 10px;
   right: 10px;
-  bottom: 14px;
+  bottom: max(14px, env(safe-area-inset-bottom));
   z-index: 900;
   display: flex;
   justify-content: center;
@@ -547,6 +556,38 @@ body.weather-calm_belt .buff-tag.weather-tag {
   cursor: not-allowed;
 }
 
+/* Filtros del Radar Clásico y botones secundarios suaves */
+.btn-ghost {
+  border: 1px solid var(--border-glass);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+.btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.btn-ghost:active {
+  transform: scale(0.97);
+}
+
+.sheet .btn-gold {
+  background: rgba(251, 191, 36, 0.2);
+  border: 1px solid var(--gold);
+  color: #fde68a;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.18);
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -572,7 +613,7 @@ body.weather-calm_belt .buff-tag.weather-tag {
   border-top-left-radius: 26px;
   border-top-right-radius: 26px;
   border: 1px solid var(--border-glass);
-  padding: 18px 18px 28px;
+  padding: 18px 18px calc(28px + env(safe-area-inset-bottom));
 }
 
 .sheet-head {
@@ -666,7 +707,9 @@ body.has-gps-warning .toast {
   top: 166px;
 }
 
-.toast.show { opacity: 1; }
+.toast.show {
+  opacity: 1;
+}
 
 .player-marker {
   width: 28px;
@@ -679,7 +722,7 @@ body.has-gps-warning .toast {
   align-items: center;
   justify-content: center;
   font-size: 13px;
-  transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, border-radius 0.2s ease;
+  transition: background 0.2s ease, box-shadow 0.2s ease, border-radius 0.2s ease;
 }
 
 .player-marker.shape-diamond {
@@ -886,7 +929,7 @@ details.accordion-box {
   border-radius: 15px;
   background: rgba(15, 23, 42, 0.65);
   margin-bottom: 10px;
-  overflow: visible;
+  overflow: clip;
 }
 
 details.accordion-box > summary {
@@ -1109,7 +1152,7 @@ textarea.json-box,
   transition: transform 0.18s ease, border-color 0.25s ease;
 }
 
-.supplypost-medallion:active {
+.supplypost-medallion:not(.is-spinning):active {
   transform: scale(0.95);
 }
 
@@ -1200,4 +1243,14 @@ textarea.json-box,
   color: var(--text);
   padding: 7px 9px;
   font-size: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
