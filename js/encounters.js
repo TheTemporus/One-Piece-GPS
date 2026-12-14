@@ -55,7 +55,7 @@ import {
   randomPointAround,
   resolvePlaceLabel
 } from "./geo.js";
-import { clearActiveMinigame, startRandomMinigame } from "./minigames.js";
+import { clearActiveMinigame, isRoundTransitionInProgress, startRandomMinigame } from "./minigames.js";
 import {
   checkEasterEggs,
   closeSheet,
@@ -102,6 +102,27 @@ let lastBusterWarningAt = 0;
 let onRenderMissionsSheet = () => {};
 let onRenderInventorySheet = () => {};
 let onRenderShopSheet = () => {};
+
+function isAmbushNode(node) {
+  return Boolean(node?.isAmbush);
+}
+
+function isEnemyNode(node) {
+  if (!node) return false;
+  return node.rarity?.kind === "enemy" || Boolean(node.rarity?.isAdmiral) || Boolean(node.isAdmiral);
+}
+
+function removeAmbushNodeIfNeeded(chest) {
+  if (!chest || !isAmbushNode(chest)) return false;
+  state.chests = (state.chests || []).filter(c => c.id !== chest.id);
+  if (state.selectedChestId === chest.id) {
+    state.selectedChestId = null;
+  }
+  if (state.activeChain?.chestId === chest.id) {
+    state.activeChain = null;
+  }
+  return true;
+}
 
 export function escapeHtml(str) {
   return String(str ?? "")
@@ -338,7 +359,7 @@ function showEpicEncounterIntro(chest, onProceed) {
         <button type="button" id="epicIntroGoBtn" class="btn-gold">⚡ Entrar ya</button>
       </div>
     </div>
-  `);
+  `, false);
 
   activeIntroTimer = setTimeout(launchNow, 1350);
   setTimeout(() => {
@@ -377,9 +398,9 @@ function showTerritoryConquestIntro(territory, postName, onDone = null) {
         <button type="button" id="epicTerritoryGoBtn" class="btn-gold">⚡ ¡A conquistar los mares!</button>
       </div>
     </div>
-  `);
+  `, false);
 
-  activeIntroTimer = setTimeout(finish, 1800);
+  activeIntroTimer = setTimeout(finish, 1850);
   setTimeout(() => {
     const btn = document.getElementById("epicTerritoryGoBtn");
     if (btn) btn.addEventListener("click", finish, { once: true });
@@ -426,7 +447,7 @@ export function showEpicDropCelebration(dropInfo, onDone = null) {
       ${dropInfo.effectText ? `<p class="epic-drop-effect">${escapeHtml(dropInfo.effectText)}</p>` : ""}
       <button type="button" id="epicDropClaimBtn" class="btn-gold">✨ ¡Al inventario!</button>
     </div>
-  `);
+  `, false);
 
   setTimeout(() => {
     const btn = document.getElementById("epicDropClaimBtn");
@@ -468,11 +489,10 @@ function applyEnemyLossOrEscapeState({ chest = null, basePenalty = 45, stakeLoss
     state.activeChain = null;
   }
 
+  let ambushRemoved = false;
   if (chest) {
-    const isAmbushChest = Boolean(chest.isAmbush) && chest.rarity?.kind !== "enemy";
-    if (isAmbushChest) {
-      state.chests = (state.chests || []).filter(c => c.id !== chest.id);
-    } else {
+    ambushRemoved = removeAmbushNodeIfNeeded(chest);
+    if (!ambushRemoved) {
       chest.opened = true;
     }
   }
@@ -485,7 +505,8 @@ function applyEnemyLossOrEscapeState({ chest = null, basePenalty = 45, stakeLoss
 
   const cdSec = Math.round(GLOBAL_ENEMY_LOSS_COOLDOWN_MS / 1000);
   const stakeNote = safeStakeLoss > 0 ? ` (incl. apuesta ${safeStakeLoss})` : "";
-  showToast(`💥 ${reasonText || "Saliste del combate"}: -${totalLoss} Berries${stakeNote} · ${cdSec}s sin ataques enemigos`);
+  const ambushNote = ambushRemoved ? " · Cofre emboscada desaparecido" : "";
+  showToast(`💥 ${reasonText || "Saliste del combate"}: -${totalLoss} Berries${stakeNote}${ambushNote} · ${cdSec}s sin ataques enemigos`);
 }
 
 function handleEnemySheetEscapePenalty() {
@@ -508,6 +529,9 @@ function handleEnemySheetEscapePenalty() {
 }
 
 export function cancelMinigame(skipCloseSheet = false, notifyCancel = true) {
+  if (isRoundTransitionInProgress()) {
+    return;
+  }
   if (isFinalizingEncounter) {
     clearActiveMinigame();
     clearPokestopTimer();
@@ -716,9 +740,9 @@ export async function stepEnemiesPatrol() {
 
   for (const node of [...state.chests]) {
     if (!node || node.opened) continue;
-    if (node.isAmbush && node.rarity?.kind !== "enemy") continue;
-    const isEnemy = node.rarity?.kind === "enemy" || Boolean(node.rarity?.isAdmiral);
-    if (!isEnemy) continue;
+    // Un cofre emboscada nunca debe patrullar ni moverse por el mapa
+    if (isAmbushNode(node)) continue;
+    if (!isEnemyNode(node)) continue;
 
     const stepMeters = 8 + Math.random() * 10;
     const randomBearing = Math.random() * 360;
@@ -740,7 +764,7 @@ export async function stepEnemiesPatrol() {
     if (Math.random() < ENEMY_CHEST_PICKUP_CHANCE) {
       const nearbyChest = (state.chests || []).find(other => {
         if (!other || other.id === node.id || other.opened) return false;
-        const otherIsEnemy = other.rarity?.kind === "enemy" || Boolean(other.isAmbush);
+        const otherIsEnemy = isEnemyNode(other) || isAmbushNode(other);
         if (otherIsEnemy) return false;
         return distanceMeters(node.lat, node.lon, other.lat, other.lon) <= ENEMY_CHEST_PICKUP_RADIUS_M;
       });
@@ -777,14 +801,14 @@ export function stepEnemyProximityAttacks(nowTs = Date.now()) {
 
   for (const node of state.chests) {
     if (!node || node.opened) continue;
-    const isEnemy = node.rarity?.kind === "enemy" || Boolean(node.isAmbush) || Boolean(node.rarity?.isAdmiral);
+    const isEnemy = isEnemyNode(node) || isAmbushNode(node);
     if (!isEnemy) continue;
 
     const lastAtk = enemyAttackCooldowns.get(node.id) || 0;
     if (nowTs - lastAtk < ENEMY_ATTACK_COOLDOWN_MS) continue;
 
     const dist = distanceMeters(state.lat, state.lon, node.lat, node.lon);
-    const aggroRadius = (node.rarity?.isAdmiral || node.isAmbush)
+    const aggroRadius = (node.rarity?.isAdmiral || isAmbushNode(node))
       ? ENEMY_PROXIMITY_ATTACK_RADIUS_M + 10
       : ENEMY_PROXIMITY_ATTACK_RADIUS_M;
 
@@ -1207,6 +1231,36 @@ function getStopEggBonus(post) {
   return null;
 }
 
+function syncPostConquerButtonState(post) {
+  const conquerBtn = document.getElementById("conquerPostTerritoryBtn");
+  if (!conquerBtn || !post) return;
+  const dist = distanceMeters(state.lat, state.lon, post.lat, post.lon);
+  const openRadius = getActiveOpenRadius() + 15;
+  const inReach = dist <= openRadius;
+  const hasSpun = Boolean(post.hasSpunOnce || Number(post.lastSpinAt || 0) > 0);
+  const alreadyClaimed = (state.territories || []).some(t => t.postId === post.id);
+  const conquestCost = getTerritoryConquestCost((state.territories || []).length);
+  const atMax = (state.territories || []).length >= MAX_TERRITORIES;
+
+  if (alreadyClaimed) {
+    conquerBtn.disabled = true;
+    conquerBtn.textContent = "🏴‍☠️ Ya reclamada";
+    return;
+  }
+  if (atMax) {
+    conquerBtn.disabled = true;
+    conquerBtn.textContent = `🏴‍☠️ Máx. (${MAX_TERRITORIES})`;
+    return;
+  }
+  if (!hasSpun) {
+    conquerBtn.disabled = true;
+    conquerBtn.textContent = `🎡 Gira primero (${conquestCost} 💰)`;
+    return;
+  }
+  conquerBtn.disabled = !inReach || state.berries < conquestCost;
+  conquerBtn.textContent = `🏴‍☠️ Conquistar (${conquestCost} 💰)`;
+}
+
 export function spinSupplyPost(postId) {
   pruneExpiredSupplyPosts();
   const post = (state.supplyPosts || []).find(p => p.id === postId);
@@ -1304,16 +1358,10 @@ export function spinSupplyPost(postId) {
     if (resultEl) {
       resultEl.innerHTML = `
         <div class="card-title" style="color:#6ee7b7;">¡Botín recogido: +${berriesGain} Berries${escapeHtml(itemMsg)}!</div>
-        <div class="card-sub">Parada girada · Ya puedes reclamar su territorio</div>
+        <div class="card-sub">Parada girada · Ya puedes darle a <strong>Conquistar</strong> aquí mismo</div>
       `;
     }
-    const conquerBtn = document.getElementById("conquerPostTerritoryBtn");
-    const conquestCost = getTerritoryConquestCost((state.territories || []).length);
-    const alreadyClaimed = (state.territories || []).some(t => t.postId === post.id);
-    if (conquerBtn && !alreadyClaimed) {
-      conquerBtn.disabled = state.berries < conquestCost;
-      conquerBtn.textContent = `🏴‍☠️ Conquistar (${conquestCost} 💰)`;
-    }
+    syncPostConquerButtonState(post);
     showToast(`⚓ ${post.name}: +${berriesGain} Berries${itemMsg}`);
   }, 1150);
 }
@@ -1372,6 +1420,7 @@ export function conquerSupplyPostTerritory(postId) {
     lastTributeDay: null,
     owned: true
   };
+  if (!Array.isArray(state.territories)) state.territories = [];
   state.territories.unshift(newTerritory);
   state.territories = state.territories.slice(0, MAX_TERRITORIES);
   publishMorgansEdition({
@@ -1386,13 +1435,10 @@ export function conquerSupplyPostTerritory(postId) {
   renderSupplyPosts();
   updateHud();
 
-  const conquerBtn = document.getElementById("conquerPostTerritoryBtn");
-  if (conquerBtn) {
-    conquerBtn.disabled = true;
-    conquerBtn.textContent = "🏴‍☠️ Ya reclamada";
-  }
-
   showTerritoryConquestIntro(newTerritory, post.name, () => {
+    renderTerritories();
+    renderSupplyPosts();
+    updateHud();
     showToast(`🏴‍☠️ Territorio conquistado en ${post.name} (Nv.1 · ${initRadius} m)`);
   });
 }
@@ -1422,7 +1468,7 @@ export function openSupplyPostModal(postId) {
   openSheet(`
     <div class="sheet-head">
       <h3 style="margin:0;">${escapeHtml(glyph)} ${escapeHtml(post.name)}</h3>
-      <button class="close-btn" onclick="cancelMinigame()">✕</button>
+      <button type="button" class="close-btn" onclick="cancelMinigame(false, false)">✕</button>
     </div>
     <div class="card-sub" style="margin-top:0;margin-bottom:10px;">
       Distancia: <strong>${d} m</strong> (alcance: ${openRadius} m) · ${ready ? "✅ Lista para girar" : `⏳ Enfriamiento: ${formatRemainingMs(rem)}`} · ${hasSpun ? "🎡 Girada" : "🔒 Gira primero para conquistar"} · ⌛ Caduca en ${formatRemainingMs(lifeLeftMs)}
@@ -1435,13 +1481,13 @@ export function openSupplyPostModal(postId) {
         <span class="med-sub" id="pokestopSub">${!inReach ? "LEJOS" : (ready ? "TOCA / GIRA" : formatRemainingMs(rem))}</span>
       </div>
       <div id="pokestopResult">
-        <div class="card-sub">${!inReach ? `Acércate a menos de ${openRadius} m para hacer girar esta parada.` : (ready ? "Pulsa el medallón para girarlo y soltar el botín." : `Vuelve en ${formatRemainingMs(rem)} para recoger suministros.`)}</div>
+        <div class="card-sub">${!inReach ? `Acércate a menos de ${openRadius} m para hacer girar esta parada.` : (ready ? "Pulsa el medallón para girarlo y soltar el botín." : (hasSpun ? "Parada ya girada · Pulsa Conquistar si tienes Berries." : `Vuelve en ${formatRemainingMs(rem)} para recoger suministros.`))}</div>
       </div>
     </div>
     <div class="control-row">
-      <button class="btn-gold" style="flex:1;" ${(!ready || !inReach) ? "disabled" : ""} onclick="spinSupplyPost('${safeId}')">${!inReach ? `Acércate (${d} m)` : (ready ? "🎡 Girar medallón" : `Enfriamiento (${formatRemainingMs(rem)})`)}</button>
-      <button id="conquerPostTerritoryBtn" class="btn-secondary" ${!canClaimTerritory ? "disabled" : ""} onclick="conquerSupplyPostTerritory('${safeId}')">${alreadyClaimed ? "🏴‍☠️ Ya reclamada" : (!hasSpun ? `🎡 Gira primero (${conquestCost} 💰)` : `🏴‍☠️ Conquistar (${conquestCost} 💰)`)}</button>
-      <button class="btn-secondary" onclick="closeSheet()">Cerrar</button>
+      <button type="button" class="btn-gold" style="flex:1;" ${(!ready || !inReach) ? "disabled" : ""} onclick="spinSupplyPost('${safeId}')">${!inReach ? `Acércate (${d} m)` : (ready ? "🎡 Girar medallón" : `Enfriamiento (${formatRemainingMs(rem)})`)}</button>
+      <button type="button" id="conquerPostTerritoryBtn" class="btn-secondary" ${!canClaimTerritory ? "disabled" : ""} onclick="conquerSupplyPostTerritory('${safeId}')">${alreadyClaimed ? "🏴‍☠️ Ya reclamada" : (!hasSpun ? `🎡 Gira primero (${conquestCost} 💰)` : `🏴‍☠️ Conquistar (${conquestCost} 💰)`)}</button>
+      <button type="button" class="btn-secondary" onclick="closeSheet()">Cerrar</button>
     </div>
   `);
 }
@@ -1475,7 +1521,7 @@ export function openTerritoryManageSheet(terrId) {
   openSheet(`
     <div class="sheet-head">
       <h3 style="margin:0;">🏴‍☠️ ${escapeHtml(getTerritoryDisplayName(t))}</h3>
-      <button class="close-btn" onclick="cancelMinigame(false, false)">✕</button>
+      <button type="button" class="close-btn" onclick="cancelMinigame(false, false)">✕</button>
     </div>
     <div class="card-row" style="border-color:rgba(16,185,129,0.5);background:rgba(16,185,129,0.1);">
       <div>
@@ -1491,19 +1537,19 @@ export function openTerritoryManageSheet(terrId) {
         <div class="card-title">✏️ Nombre del territorio</div>
         <div class="control-row" style="margin-top:6px;">
           <input type="text" data-terr-input="${safeId}" value="${currentCustom}" placeholder="${escapeHtml(t.name || "Nombre personalizado")}" style="flex:1;min-width:160px;padding:8px 10px;border-radius:8px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.75);color:#f8fafc;" />
-          <button class="btn-secondary" onclick="renameTerritory('${safeId}')">Guardar nombre</button>
+          <button type="button" class="btn-secondary" onclick="renameTerritory('${safeId}')">Guardar nombre</button>
         </div>
       </div>
     </div>
     <div class="control-row" style="margin-top:10px;">
-      <button class="btn-gold" ${state.berries < upgradeCost ? "disabled" : ""} onclick="upgradeTerritory('${safeId}')">⬆️ Mejorar Nv.${lvl + 1} (${upgradeCost} 💰)</button>
-      <button class="btn-secondary" ${state.berries < investStake ? "disabled" : ""} onclick="investInTerritoryTribute('${safeId}')">📈 Reinvertir (${investStake} 💰)</button>
-      <button class="btn-secondary" ${(!inside || tributeClaimedToday) ? "disabled" : ""} onclick="collectTerritoryTribute('${safeId}')">💰 Cobrar tributo (+${estTribute})</button>
+      <button type="button" class="btn-gold" ${state.berries < upgradeCost ? "disabled" : ""} onclick="upgradeTerritory('${safeId}')">⬆️ Mejorar Nv.${lvl + 1} (${upgradeCost} 💰)</button>
+      <button type="button" class="btn-secondary" ${state.berries < investStake ? "disabled" : ""} onclick="investInTerritoryTribute('${safeId}')">📈 Reinvertir (${investStake} 💰)</button>
+      <button type="button" class="btn-secondary" ${(!inside || tributeClaimedToday) ? "disabled" : ""} onclick="collectTerritoryTribute('${safeId}')">💰 Cobrar tributo (+${estTribute})</button>
     </div>
     <div class="control-row" style="margin-top:8px;">
-      <button class="btn-danger" onclick="confirmAndSellTerritory('${safeId}')">💸 Vender (+${sellValue} 💰 · 50%)</button>
-      <button class="btn-secondary" onclick="focusTerritoryMarkerOnMap('${safeId}')">🎯 Centrar en mapa</button>
-      <button class="btn-secondary" onclick="closeSheet()">Cerrar</button>
+      <button type="button" class="btn-danger" onclick="confirmAndSellTerritory('${safeId}')">💸 Vender (+${sellValue} 💰 · 50%)</button>
+      <button type="button" class="btn-secondary" onclick="focusTerritoryMarkerOnMap('${safeId}')">🎯 Centrar en mapa</button>
+      <button type="button" class="btn-secondary" onclick="closeSheet()">Cerrar</button>
     </div>
   `);
 }
@@ -1687,7 +1733,7 @@ function pickEncounter(forcedId = null) {
 }
 
 function maybeRollAmbush(chest) {
-  if (!chest || chest.chainMeta || chest.isBusterCall || chest.isAdmiral) return false;
+  if (!chest || chest.chainMeta || chest.isBusterCall || chest.isAdmiral || isAmbushNode(chest)) return false;
   if (getGlobalEnemyCooldownRemainingMs(Date.now()) > 0) return false;
   const now = Date.now();
   if (now - (state.lastAmbushAt || 0) < AMBUSH_COOLDOWN_MS) return false;
@@ -2033,7 +2079,7 @@ export function finalizeEncounter(chest, won, reasonText = "") {
 
   try {
     syncDailyTracker();
-    const isEnemy = chest.rarity.kind === "enemy" || Boolean(chest.isAmbush);
+    const isEnemy = isEnemyNode(chest) || isAmbushNode(chest);
     const prevTier = getWantedTier();
 
     if (!won) {
@@ -2048,10 +2094,8 @@ export function finalizeEncounter(chest, won, reasonText = "") {
         return;
       }
 
-      const isAmbushChest = Boolean(chest.isAmbush) && chest.rarity.kind !== "enemy";
-      if (isAmbushChest) {
-        state.chests = (state.chests || []).filter(c => c.id !== chest.id);
-      } else {
+      const ambushRemoved = removeAmbushNodeIfNeeded(chest);
+      if (!ambushRemoved) {
         chest.opened = true;
       }
 
@@ -2082,7 +2126,7 @@ export function finalizeEncounter(chest, won, reasonText = "") {
       saveProgress();
       updateHud();
       const cdNote = isEnemy ? ` · ${Math.round(GLOBAL_ENEMY_LOSS_COOLDOWN_MS / 1000)}s sin ataques enemigos` : "";
-      const ambushNote = isAmbushChest ? " · Cofre emboscada perdido" : "";
+      const ambushNote = ambushRemoved ? " · Cofre emboscada desaparecido" : "";
       showToast(`💥 ${reasonText || "Derrota"}: -${pen} Berries${stakeUsed > 0 ? ` (incl. apuesta ${stakeUsed})` : ""}${ambushNote}${cdNote}`);
       return;
     }
@@ -2310,7 +2354,7 @@ export function finalizeEncounter(chest, won, reasonText = "") {
 export function launchEncounterMinigame(chestId, stakeAmount = 0) {
   const chest = state.chests.find(c => c.id === chestId);
   if (!chest || chest.opened) return;
-  const isEnemy = chest.rarity?.kind === "enemy" || Boolean(chest.isAmbush);
+  const isEnemy = isEnemyNode(chest) || isAmbushNode(chest);
   if (isEnemy) {
     const cdRem = getGlobalEnemyCooldownRemainingMs(Date.now());
     if (cdRem > 0) {
@@ -2334,7 +2378,6 @@ export function launchEncounterMinigame(chestId, stakeAmount = 0) {
     }
   };
 
-  // Mantenemos la sesión activa desde el inicio del combate/intro para que cerrar con ✕ penalice y active el cooldown de 60s
   activeEnemyEncounterSession = isEnemy
     ? {
         active: true,
@@ -2373,12 +2416,12 @@ export function openChest(chestId) {
     openSheet(`
       <div class="sheet-head">
         <h3 style="margin:0;">🔒 ${escapeHtml(chest.title)}</h3>
-        <button class="close-btn" onclick="cancelMinigame()">✕</button>
+        <button type="button" class="close-btn" onclick="cancelMinigame(false, false)">✕</button>
       </div>
       <p class="card-sub" style="margin-top:4px;">Este cofre tiene un cierre raro: si lo fuerzas directo pierdes -10 💰 al cobrar, pero si lo abres con calma te llevas +20 💰 extra.</p>
       <div class="control-row">
-        <button class="btn-secondary" onclick="forceOpenSealedChest('${safeId}', false)">⚡ Forzar ya (-10 💰)</button>
-        <button class="btn-gold" ${!canCalm ? "disabled" : ""} onclick="forceOpenSealedChest('${safeId}', true)">${escapeHtml(calmLabel)}</button>
+        <button type="button" class="btn-secondary" onclick="forceOpenSealedChest('${safeId}', false)">⚡ Forzar ya (-10 💰)</button>
+        <button type="button" class="btn-gold" ${!canCalm ? "disabled" : ""} onclick="forceOpenSealedChest('${safeId}', true)">${escapeHtml(calmLabel)}</button>
       </div>
     `);
     return;
@@ -2394,14 +2437,14 @@ export function openChest(chestId) {
     openSheet(`
       <div class="sheet-head">
         <h3 style="margin:0;">${escapeHtml(chest.isAmbush ? "⚠️" : chest.rarity.emoji)} ${escapeHtml(chest.title)}</h3>
-        <button class="close-btn" onclick="cancelMinigame()">✕</button>
+        <button type="button" class="close-btn" onclick="cancelMinigame(false, false)">✕</button>
       </div>
       <p class="card-sub" style="margin-top:4px;">${escapeHtml(chest.rarity.name)} · ${previewRounds} ${previewRounds === 1 ? "ronda" : "rondas progresivas"}${chest.isAmbush ? " · ¡Emboscada (+18% botín / +20% riesgo)!" : ""} · ${isFirstVisitSpot ? "🆕 Zona nueva (+12% botín)" : "Zona explorada"}</p>
       <p class="card-sub">¿Quieres jugar normal o meter un reto <strong>A Todo o Nada</strong> con extra de Berries si ganas?</p>
       <div class="control-row">
-        <button class="btn-gold" onclick="launchEncounterMinigame('${safeId}', 0)">Entrar normal</button>
-        <button class="btn-secondary" ${!canStake50 ? "disabled" : ""} onclick="launchEncounterMinigame('${safeId}', 50)">🎲 Apostar 50 (+62)</button>
-        <button class="btn-secondary" ${!canStake100 ? "disabled" : ""} onclick="launchEncounterMinigame('${safeId}', 100)">🔥 Apostar 100 (+125)</button>
+        <button type="button" class="btn-gold" onclick="launchEncounterMinigame('${safeId}', 0)">Entrar normal</button>
+        <button type="button" class="btn-secondary" ${!canStake50 ? "disabled" : ""} onclick="launchEncounterMinigame('${safeId}', 50)">🎲 Apostar 50 (+62)</button>
+        <button type="button" class="btn-secondary" ${!canStake100 ? "disabled" : ""} onclick="launchEncounterMinigame('${safeId}', 100)">🔥 Apostar 100 (+125)</button>
       </div>
     `);
     return;
@@ -2533,7 +2576,10 @@ export function togglePinMemory(idx) {
 }
 
 registerUiCoreHooks({
-  onBeforeCancelMinigame: () => cancelMinigame(true, false)
+  onBeforeCancelMinigame: () => {
+    if (isRoundTransitionInProgress()) return;
+    cancelMinigame(true, false);
+  }
 });
 
 registerMapUiHooks({
