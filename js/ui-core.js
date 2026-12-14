@@ -25,6 +25,17 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+function escapeAttr(str) {
+  return escapeHtml(str).replace(/`/g, "&#96;");
+}
+
+function isPointerUnlocked(style) {
+  if (!style) return false;
+  if (style.starter) return true;
+  const unlocked = Array.isArray(state.unlockedPointerIds) ? state.unlockedPointerIds : ["compass_gold"];
+  return unlocked.includes(style.id);
+}
+
 let toastTimer = null;
 let audioCtx = null;
 let currentActiveTab = null;
@@ -57,6 +68,10 @@ export function equipPointerStyle(styleId) {
   const list = Array.isArray(GPS_POINTER_STYLES) ? GPS_POINTER_STYLES : [];
   const chosen = list.find(s => s.id === styleId);
   if (!chosen) return;
+  if (!isPointerUnlocked(chosen)) {
+    showToast(`🔒 Estilo bloqueado: ${chosen.name} (${chosen.rarity || "Especial"})`);
+    return;
+  }
   state.pointerStyleId = chosen.id;
   saveProgress();
   onPointerStyleChange(chosen.id);
@@ -281,8 +296,9 @@ export function getBuffDetailText(detailKey) {
     return `🍖 Cebo de Marea Salvaje: +15% Berries en los próximos ${state.frenzyCharges || 0} encuentros ganados`;
   }
   if (detailKey === "local_radar") {
-    const charges = state.localRadarCharges || 0;
-    return `📡 Radar Local de Caleta (${charges} uso${charges === 1 ? "" : "s"} restante${charges === 1 ? "" : "s"}): mantén pulsado un punto del mapa (95 m) y recoge 1 tesoro (1 uso)`;
+    const charges = Number(state.localRadarCharges || 0);
+    const plural = charges === 1 ? "uso restante" : "usos restantes";
+    return `📡 Radar Local de Caleta (${charges} ${plural}): mantén pulsado un punto del mapa (95 m) y recoge 1 tesoro (1 uso)`;
   }
   if (detailKey === "loot_up") {
     return `⚓ Mejora permanente de botín: +${state.lootBonusPct}% · Frutas: +${fruitBonuses.lootBonusPct}% · Reliquias: +${relicBonuses.lootBonusPct}%`;
@@ -310,15 +326,24 @@ export function showWantedAndProfileSheet() {
   const activeStyleId = state.pointerStyleId || pointerList[0]?.id || "";
   const pointerCardsHtml = pointerList.length
     ? pointerList.map(st => {
-        const isEquipped = st.id === activeStyleId;
-        const safeId = escapeHtml(st.id);
+        const unlocked = isPointerUnlocked(st);
+        const isEquipped = unlocked && st.id === activeStyleId;
+        const safeId = escapeAttr(st.id);
+        const statusBadge = isEquipped
+          ? '<span class="badge badge-gold">Equipado</span>'
+          : (!unlocked ? `<span class="badge badge-wood">🔒 ${escapeHtml(st.rarity || "Bloqueado")}</span>` : "");
+        const btnHtml = isEquipped
+          ? `<button class="btn-secondary" onclick="equipPointerStyle('${safeId}')">Activo</button>`
+          : (unlocked
+              ? `<button class="btn-gold" onclick="equipPointerStyle('${safeId}')">Usar</button>`
+              : `<span class="badge badge-wood">Bloqueado</span>`);
         return `
-          <div class="card-row" style="margin-top:6px;${isEquipped ? "border-color:rgba(56,189,248,0.65);background:rgba(56,189,248,0.12);" : ""}">
+          <div class="card-row" style="margin-top:6px;opacity:${unlocked ? "1" : "0.72"};${isEquipped ? "border-color:rgba(56,189,248,0.65);background:rgba(56,189,248,0.12);" : ""}">
             <div>
-              <div class="card-title">${escapeHtml(st.emoji || "🧭")} ${escapeHtml(st.name)} ${isEquipped ? '<span class="badge badge-gold">Equipado</span>' : ""}</div>
+              <div class="card-title">${escapeHtml(st.emoji || "🧭")} ${escapeHtml(st.name)} ${statusBadge}</div>
               <div class="card-sub">${escapeHtml(st.desc || "Estilo de puntero GPS")}</div>
             </div>
-            <button class="${isEquipped ? "btn-secondary" : "btn-gold"}" onclick="equipPointerStyle('${safeId}')">${isEquipped ? "Activo" : "Usar"}</button>
+            ${btnHtml}
           </div>
         `;
       }).join("")
@@ -379,7 +404,10 @@ export function showMapPointBuffsSheet(lat, lon) {
   }
   if (state.doubleLootCharges > 0) activeBuffs.push(`🍶 Sake de Binks (${state.doubleLootCharges} cargas · x2 Berries)`);
   if (state.frenzyCharges > 0) activeBuffs.push(`🍖 Cebo de Marea Salvaje (${state.frenzyCharges} cargas · +15% Berries)`);
-  if ((state.localRadarCharges || 0) > 0) activeBuffs.push(`📡 Radar Local (${state.localRadarCharges} uso restante · 95 m)`);
+  if ((state.localRadarCharges || 0) > 0) {
+    const radarCharges = Number(state.localRadarCharges || 0);
+    activeBuffs.push(`📡 Radar Local (${radarCharges} ${radarCharges === 1 ? "uso" : "usos"} · 95 m)`);
+  }
   if ((state.inventory.shield || 0) > 0) activeBuffs.push(`🛡️ Escudo de Tripulación (x${state.inventory.shield})`);
   if (state.lootBonusPct > 0) activeBuffs.push(`⚓ Mejora de Botín (+${state.lootBonusPct}%)`);
   if (insideTerr) {

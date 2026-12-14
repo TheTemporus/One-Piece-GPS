@@ -1,6 +1,7 @@
 let activeTimers = [];
 let activeCleanups = [];
 let minigameActive = false;
+let activeRoundToken = 0;
 
 export function isMinigameActive() {
   return Boolean(minigameActive);
@@ -15,8 +16,7 @@ function trackCleanup(fn) {
   activeCleanups.push(fn);
 }
 
-export function clearActiveMinigame() {
-  minigameActive = false;
+function cleanupCurrentRoundResources() {
   for (const t of activeTimers) {
     if (t.kind === "timeout") clearTimeout(t.id);
     else clearInterval(t.id);
@@ -29,6 +29,12 @@ export function clearActiveMinigame() {
     } catch (_) {}
   }
   activeCleanups = [];
+}
+
+export function clearActiveMinigame() {
+  minigameActive = false;
+  activeRoundToken += 1;
+  cleanupCurrentRoundResources();
 }
 
 function getRankTier(chest) {
@@ -46,7 +52,7 @@ function getTotalRounds(chest) {
 }
 
 function getDifficultyConfig(chest, roundNum = 1) {
-  const isEnemy = chest?.rarity?.kind === "enemy";
+  const isEnemy = chest?.rarity?.kind === "enemy" || Boolean(chest?.isAmbush);
   const isAmbush = Boolean(chest?.isAmbush);
   const tier = getRankTier(chest);
   const roundBoost = Math.max(0, roundNum - 1) * 0.65;
@@ -695,6 +701,9 @@ const CHEST_MINIGAME_BY_RANK = {
 export function startRandomMinigame(chest, { openSheet, closeSheet, finalizeEncounter, showToast }) {
   clearActiveMinigame();
   minigameActive = true;
+  activeRoundToken += 1;
+  const sessionToken = activeRoundToken;
+
   const isEnemy = chest?.rarity?.kind === "enemy" || Boolean(chest?.isAmbush);
   const pool = isEnemy
     ? ENEMY_MINIGAME_POOL
@@ -711,48 +720,45 @@ export function startRandomMinigame(chest, { openSheet, closeSheet, finalizeEnco
         : `Abriendo <strong>${chestTitle}</strong> · ${rankLabel}`);
 
   const cancel = () => {
-    clearActiveMinigame();
+    if (!minigameActive || sessionToken !== activeRoundToken) return;
     closeSheet();
-    showToast("Encuentro aplazado (sigue en el mapa)");
   };
 
   const finish = (won, reasonText = "") => {
+    if (!minigameActive || sessionToken !== activeRoundToken) return;
     clearActiveMinigame();
     finalizeEncounter(chest, won, reasonText);
   };
 
   const runRound = (roundNum, lastKey = null) => {
-    if (!minigameActive) return;
+    if (!minigameActive || sessionToken !== activeRoundToken) return;
+    cleanupCurrentRoundResources();
+
     const candidates = pool.length > 1 && lastKey ? pool.filter(k => k !== lastKey) : pool;
     const pickedKey = candidates[Math.floor(Math.random() * candidates.length)];
-    const game = MINIGAMES[pickedKey];
+    const game = MINIGAMES[pickedKey] || MINIGAMES.pulse;
 
+    let roundConsumed = false;
     const advanceOrFinish = (won, reasonText = "") => {
+      if (roundConsumed || !minigameActive || sessionToken !== activeRoundToken) return;
+      roundConsumed = true;
+      cleanupCurrentRoundResources();
+
       if (!won) {
         finish(false, reasonText);
         return;
       }
-      if (roundNum < totalRounds) {
-        for (const t of activeTimers) {
-          if (t.kind === "timeout") clearTimeout(t.id);
-          else clearInterval(t.id);
-        }
-        activeTimers = [];
-        for (const fn of activeCleanups) {
-          try { fn(); } catch (_) {}
-        }
-        activeCleanups = [];
 
+      if (roundNum < totalRounds) {
         showToast(`✅ Ronda ${roundNum}/${totalRounds} superada · ¡Siguiente ronda!`);
-        trackTimer(
-          setTimeout(() => {
-            if (!minigameActive) return;
-            runRound(roundNum + 1, pickedKey);
-          }, 320),
-          "timeout"
-        );
+        const nextRoundNum = roundNum + 1;
+        setTimeout(() => {
+          if (!minigameActive || sessionToken !== activeRoundToken) return;
+          runRound(nextRoundNum, pickedKey);
+        }, 220);
         return;
       }
+
       finish(true, totalRounds > 1 ? `Superado (${totalRounds} rondas)` : reasonText);
     };
 

@@ -91,6 +91,10 @@ import {
   useInventoryItem
 } from "./encounters.js";
 
+function escapeAttr(str) {
+  return escapeHtml(str).replace(/`/g, "&#96;");
+}
+
 function buildPlayerStatsBlockHtml() {
   const ownedCrew = (state.collectedCrew || []).length;
   const ownedFruits = (state.devilFruits || []).length;
@@ -308,6 +312,8 @@ export function renderInventorySheet() {
         const displayLabel = getTerritoryDisplayName(t);
         const safeId = escapeJsAttr(t.id || "");
         const escapedName = escapeHtml(displayLabel);
+        const escapedAttrName = escapeAttr(displayLabel);
+        const escapedDataAttrId = escapeAttr(String(t.id || ""));
         return `
           <div class="card-row" style="flex-direction:column;align-items:stretch;gap:8px;">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
@@ -321,7 +327,7 @@ export function renderInventorySheet() {
               </div>
             </div>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-              <input data-terr-input="${escapeHtml(String(t.id || ""))}" type="text" value="${escapedName}" placeholder="Nombre personalizado..." style="flex:1;min-width:140px;padding:6px 9px;border-radius:8px;border:1px solid rgba(255,255,255,0.16);background:rgba(15,23,42,0.85);color:#f8fafc;font-size:12px;" />
+              <input data-terr-input="${escapedDataAttrId}" type="text" value="${escapedAttrName}" placeholder="Nombre personalizado..." style="flex:1;min-width:140px;padding:6px 9px;border-radius:8px;border:1px solid rgba(255,255,255,0.16);background:rgba(15,23,42,0.85);color:#f8fafc;font-size:12px;" />
               <button class="btn-secondary" onclick="renameTerritory('${safeId}')">💾 Guardar</button>
               <button class="btn-secondary" ${state.berries < upgCost ? "disabled" : ""} onclick="upgradeTerritory('${safeId}')">⬆️ Mejorar (${upgCost}💰)</button>
               <button class="btn-secondary" ${state.berries < 25 ? "disabled" : ""} onclick="investInTerritoryTribute('${safeId}')">📈 Reinvertir 25💰</button>
@@ -540,10 +546,10 @@ export function renderShopSheet(activeCategory = "all") {
 
 export function renderConfigSheet() {
   const poseOptions = Object.entries(LOGPOSE_MODES)
-    .map(([k, v]) => `<option value="${escapeHtml(k)}" ${state.logPoseMode === k ? "selected" : ""}>${escapeHtml(v)}</option>`)
+    .map(([k, v]) => `<option value="${escapeAttr(k)}" ${state.logPoseMode === k ? "selected" : ""}>${escapeHtml(v)}</option>`)
     .join("");
   const filterOptions = Object.entries(MAP_NODE_FILTERS)
-    .map(([k, v]) => `<option value="${escapeHtml(k)}" ${state.nodeFilter === k ? "selected" : ""}>${escapeHtml(v)}</option>`)
+    .map(([k, v]) => `<option value="${escapeAttr(k)}" ${state.nodeFilter === k ? "selected" : ""}>${escapeHtml(v)}</option>`)
     .join("");
   const curWeather = getCurrentWeatherObj();
 
@@ -580,11 +586,11 @@ export function renderConfigSheet() {
       </div>
       <div class="cfg-item">
         <label for="cfgRadius">Radio de generación (m)</label>
-        <input id="cfgRadius" type="number" min="200" max="2500" step="50" value="${state.radiusMeters}" />
+        <input id="cfgRadius" type="number" min="200" max="2500" step="50" value="${Number(state.radiusMeters) || 650}" />
       </div>
       <div class="cfg-item">
         <label for="cfgPoorAcc">Umbral GPS impreciso (m)</label>
-        <input id="cfgPoorAcc" type="number" min="20" max="300" step="5" value="${state.maxPoorAccuracyMeters}" />
+        <input id="cfgPoorAcc" type="number" min="20" max="300" step="5" value="${Number(state.maxPoorAccuracyMeters) || 75}" />
       </div>
       <div class="cfg-item">
         <label for="cfgSnapOsm">Ajustar a calles/caminos OSM</label>

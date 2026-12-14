@@ -74,6 +74,7 @@ let showMemoryPins = true;
 let memoryFilterMode = "all";
 let classicRadarFilter = "all";
 let wobbleRafId = null;
+const markerSlideRafMap = new Map();
 
 var onGetDiceRemainingMs = () => 0;
 var onGetFilteredChests = () => (state.chests || []).filter(c => !c.opened);
@@ -281,6 +282,52 @@ const tavernLayerGroup = L.layerGroup().addTo(map);
 const chestLayerGroup = L.layerGroup().addTo(map);
 const localRadarLayerGroup = L.layerGroup().addTo(map);
 const chestMarkerMap = new Map();
+
+function cancelMarkerSlide(markerId) {
+  const prevRaf = markerSlideRafMap.get(markerId);
+  if (prevRaf !== undefined) {
+    cancelAnimationFrame(prevRaf);
+    markerSlideRafMap.delete(markerId);
+  }
+}
+
+function clearAllMarkerSlides() {
+  for (const rafId of markerSlideRafMap.values()) {
+    cancelAnimationFrame(rafId);
+  }
+  markerSlideRafMap.clear();
+}
+
+function smoothSlideMarker(markerId, marker, targetLat, targetLon, durationMs = 450) {
+  cancelMarkerSlide(markerId);
+  const currentLatLng = marker.getLatLng();
+  const startLat = currentLatLng.lat;
+  const startLon = currentLatLng.lng;
+  const dLat = targetLat - startLat;
+  const dLon = targetLon - startLon;
+
+  if (Math.abs(dLat) < 1e-7 && Math.abs(dLon) < 1e-7) {
+    marker.setLatLng([targetLat, targetLon]);
+    return;
+  }
+
+  const startTime = performance.now();
+  const step = now => {
+    const elapsed = now - startTime;
+    const t = Math.min(1, Math.max(0, elapsed / durationMs));
+    const eased = t * (2 - t); // easeOutQuad para deslizado suave
+    marker.setLatLng([startLat + dLat * eased, startLon + dLon * eased]);
+    if (t < 1) {
+      const nextRaf = requestAnimationFrame(step);
+      markerSlideRafMap.set(markerId, nextRaf);
+    } else {
+      markerSlideRafMap.delete(markerId);
+    }
+  };
+
+  const rafId = requestAnimationFrame(step);
+  markerSlideRafMap.set(markerId, rafId);
+}
 
 export function collectTreasureFromLocalRadar(chestId) {
   const chest = (state.chests || []).find(c => c.id === chestId && !c.opened);
@@ -730,6 +777,7 @@ function buildChestSignature(chest) {
 
 export function renderChests() {
   if (!state.hasRealGps) {
+    clearAllMarkerSlides();
     chestLayerGroup.clearLayers();
     chestMarkerMap.clear();
     return;
@@ -740,6 +788,7 @@ export function renderChests() {
 
   for (const [id, marker] of chestMarkerMap.entries()) {
     if (!nextIds.has(id)) {
+      cancelMarkerSlide(id);
       chestLayerGroup.removeLayer(marker);
       chestMarkerMap.delete(id);
     }
@@ -759,10 +808,15 @@ export function renderChests() {
 
     const existing = chestMarkerMap.get(chest.id);
     if (existing && existing._glSig === sig) {
-      existing.setLatLng([chest.lat, chest.lon]);
+      if (isEnemy && state.smoothMarker !== false) {
+        smoothSlideMarker(chest.id, existing, chest.lat, chest.lon, 480);
+      } else {
+        existing.setLatLng([chest.lat, chest.lon]);
+      }
       continue;
     }
     if (existing) {
+      cancelMarkerSlide(chest.id);
       chestLayerGroup.removeLayer(existing);
       chestMarkerMap.delete(chest.id);
     }

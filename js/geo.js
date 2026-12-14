@@ -6,6 +6,20 @@ const tavernCache = new Map();
 
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
+const POI_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+function isValidLatLon(lat, lon) {
+  return (
+    typeof lat === "number" &&
+    typeof lon === "number" &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lon >= -180 &&
+    lon <= 180
+  );
+}
 
 function toRad(deg) {
   return deg * DEG_TO_RAD;
@@ -22,6 +36,7 @@ async function fetchWithTimeout(url, timeoutMs = 5500) {
 }
 
 export function distanceMeters(lat1, lon1, lat2, lon2) {
+  if (!isValidLatLon(lat1, lon1) || !isValidLatLon(lat2, lon2)) return 999999;
   const R = 6371000;
   const dLat = toRad(lat2 - lat1);
   const dLon = toRad(lon2 - lon1);
@@ -32,6 +47,7 @@ export function distanceMeters(lat1, lon1, lat2, lon2) {
 }
 
 export function bearingDegrees(lat1, lon1, lat2, lon2) {
+  if (!isValidLatLon(lat1, lon1) || !isValidLatLon(lat2, lon2)) return 0;
   const y = Math.sin(toRad(lon2 - lon1)) * Math.cos(toRad(lat2));
   const x =
     Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
@@ -40,18 +56,23 @@ export function bearingDegrees(lat1, lon1, lat2, lon2) {
 }
 
 export function randomPointAround(lat, lon, minM, maxM) {
-  const dist = minM + Math.random() * (maxM - minM);
+  const safeMin = Math.max(0, Number(minM) || 0);
+  const safeMax = Math.max(safeMin, Number(maxM) || safeMin);
+  const dist = safeMin + Math.random() * (safeMax - safeMin);
   const angle = Math.random() * 2 * Math.PI;
   const dLat = (dist * Math.cos(angle)) / 111320;
-  const dLon = (dist * Math.sin(angle)) / (111320 * Math.cos(toRad(lat)));
+  const cosLat = Math.max(0.1, Math.cos(toRad(lat)));
+  const dLon = (dist * Math.sin(angle)) / (111320 * cosLat);
   return { lat: lat + dLat, lon: lon + dLon };
 }
 
 export async function fetchOsmCandidates(lat, lon, radius) {
+  if (!isValidLatLon(lat, lon)) return [];
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return [];
   }
-  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${radius}`;
+  const safeRadius = Math.max(100, Math.min(3000, Number(radius) || 650));
+  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${safeRadius}`;
   const cached = osmCandidatesCache.get(cacheKey);
   if (cached && Date.now() - cached.at < 5 * 60 * 1000) {
     return cached.pts;
@@ -60,9 +81,9 @@ export async function fetchOsmCandidates(lat, lon, radius) {
   const query = `
     [out:json][timeout:8];
     (
-      node["highway"~"crossing|turning_circle|bus_stop"](around:${radius},${lat},${lon});
-      way["highway"~"footway|path|pedestrian|residential|tertiary|unclassified"](around:${radius},${lat},${lon});
-      node["amenity"~"bench|fountain|parking"](around:${radius},${lat},${lon});
+      node["highway"~"crossing|turning_circle|bus_stop"](around:${safeRadius},${lat},${lon});
+      way["highway"~"footway|path|pedestrian|residential|tertiary|unclassified"](around:${safeRadius},${lat},${lon});
+      node["amenity"~"bench|fountain|parking"](around:${safeRadius},${lat},${lon});
     );
     out center 60;
   `;
@@ -75,7 +96,7 @@ export async function fetchOsmCandidates(lat, lon, radius) {
     for (const el of data.elements || []) {
       const cLat = el.lat ?? el.center?.lat;
       const cLon = el.lon ?? el.center?.lon;
-      if (typeof cLat === "number" && typeof cLon === "number") {
+      if (isValidLatLon(cLat, cLon)) {
         pts.push({ lat: cLat, lon: cLon });
       }
     }
@@ -87,10 +108,12 @@ export async function fetchOsmCandidates(lat, lon, radius) {
 }
 
 export async function fetchShopStopCandidates(lat, lon, radius = 950) {
+  if (!isValidLatLon(lat, lon)) return [];
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return [];
   }
-  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${radius}`;
+  const safeRadius = Math.max(150, Math.min(3000, Number(radius) || 950));
+  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${safeRadius}`;
   const cached = shopStopCache.get(cacheKey);
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
     return cached.stops;
@@ -99,12 +122,12 @@ export async function fetchShopStopCandidates(lat, lon, radius = 950) {
   const query = `
     [out:json][timeout:8];
     (
-      node["shop"~"supermarket|hairdresser"](around:${radius},${lat},${lon});
-      way["shop"~"supermarket|hairdresser"](around:${radius},${lat},${lon});
-      node["amenity"~"pizza"](around:${radius},${lat},${lon});
-      way["amenity"~"pizza"](around:${radius},${lat},${lon});
-      node["amenity"="restaurant"]["cuisine"~"pizza",i](around:${radius},${lat},${lon});
-      way["amenity"="restaurant"]["cuisine"~"pizza",i](around:${radius},${lat},${lon});
+      node["shop"~"supermarket|hairdresser"](around:${safeRadius},${lat},${lon});
+      way["shop"~"supermarket|hairdresser"](around:${safeRadius},${lat},${lon});
+      node["amenity"~"pizza"](around:${safeRadius},${lat},${lon});
+      way["amenity"~"pizza"](around:${safeRadius},${lat},${lon});
+      node["amenity"="restaurant"]["cuisine"~"pizza",i](around:${safeRadius},${lat},${lon});
+      way["amenity"="restaurant"]["cuisine"~"pizza",i](around:${safeRadius},${lat},${lon});
     );
     out center 35;
   `;
@@ -117,7 +140,7 @@ export async function fetchShopStopCandidates(lat, lon, radius = 950) {
     for (const el of data.elements || []) {
       const sLat = el.lat ?? el.center?.lat;
       const sLon = el.lon ?? el.center?.lon;
-      if (typeof sLat !== "number" || typeof sLon !== "number") continue;
+      if (!isValidLatLon(sLat, sLon)) continue;
       const tags = el.tags || {};
       const rawName = tags.name || tags["name:es"] || tags["name:en"] || "";
       let kind = "pizza";
@@ -149,10 +172,12 @@ export async function fetchShopStopCandidates(lat, lon, radius = 950) {
 }
 
 export async function fetchTavernCandidates(lat, lon, radius = 900) {
+  if (!isValidLatLon(lat, lon)) return [];
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return [];
   }
-  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${radius}`;
+  const safeRadius = Math.max(150, Math.min(3000, Number(radius) || 900));
+  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${safeRadius}`;
   const cached = tavernCache.get(cacheKey);
   if (cached && Date.now() - cached.at < 12 * 60 * 1000) {
     return cached.taverns;
@@ -161,8 +186,8 @@ export async function fetchTavernCandidates(lat, lon, radius = 900) {
   const query = `
     [out:json][timeout:8];
     (
-      node["amenity"~"pub|bar|biergarten"](around:${radius},${lat},${lon});
-      way["amenity"~"pub|bar|biergarten"](around:${radius},${lat},${lon});
+      node["amenity"~"pub|bar|biergarten"](around:${safeRadius},${lat},${lon});
+      way["amenity"~"pub|bar|biergarten"](around:${safeRadius},${lat},${lon});
     );
     out center 25;
   `;
@@ -175,7 +200,7 @@ export async function fetchTavernCandidates(lat, lon, radius = 900) {
     for (const el of data.elements || []) {
       const tLat = el.lat ?? el.center?.lat;
       const tLon = el.lon ?? el.center?.lon;
-      if (typeof tLat !== "number" || typeof tLon !== "number") continue;
+      if (!isValidLatLon(tLat, tLon)) continue;
       const tags = el.tags || {};
       const rawName = tags.name || tags["name:es"] || tags["name:en"] || "";
       taverns.push({
@@ -203,24 +228,32 @@ export function loadPoiCache() {
 
 export function savePoiCache(zones) {
   try {
+    const now = Date.now();
     const safeZones = Array.isArray(zones)
-      ? zones.slice(0, 25).map(z => ({
-          ...z,
-          pois: Array.isArray(z?.pois) ? z.pois.slice(0, 40) : []
-        }))
+      ? zones
+          .filter(z => z && isValidLatLon(z.lat, z.lon) && (now - (z.cachedAt || 0)) < POI_MAX_AGE_MS * 2)
+          .slice(0, 25)
+          .map(z => ({
+            lat: z.lat,
+            lon: z.lon,
+            cachedAt: Number(z.cachedAt) || now,
+            pois: Array.isArray(z?.pois)
+              ? z.pois.filter(p => p && isValidLatLon(p.lat, p.lon)).slice(0, 40)
+              : []
+          }))
       : [];
     localStorage.setItem(POI_CACHE_KEY, JSON.stringify(safeZones));
   } catch (_) {}
 }
 
 export async function ensureLandmarksCached(lat, lon) {
+  if (!isValidLatLon(lat, lon)) return [];
   const zones = loadPoiCache();
   const now = Date.now();
   const freshZone = zones.find(
-    z => typeof z.lat === "number" &&
-         typeof z.lon === "number" &&
+    z => isValidLatLon(z.lat, z.lon) &&
          distanceMeters(lat, lon, z.lat, z.lon) < 1500 &&
-         (now - (z.cachedAt || 0)) < 7 * 24 * 60 * 60 * 1000
+         (now - (z.cachedAt || 0)) < POI_MAX_AGE_MS
   );
   if (freshZone) return freshZone.pois || [];
 
@@ -248,12 +281,15 @@ export async function ensureLandmarksCached(lat, lon) {
       const pLat = el.lat ?? el.center?.lat;
       const pLon = el.lon ?? el.center?.lon;
       const name = el.tags?.name || el.tags?.["name:es"] || el.tags?.["name:en"] || "Punto destacado";
-      if (typeof pLat === "number" && typeof pLon === "number") {
+      if (isValidLatLon(pLat, pLon)) {
         pois.push({ name, lat: pLat, lon: pLon });
       }
     }
-    const entry = { lat, lon, cachedAt: Date.now(), pois };
-    savePoiCache([entry, ...zones]);
+    const dedupedZones = zones.filter(
+      z => !isValidLatLon(z.lat, z.lon) || distanceMeters(lat, lon, z.lat, z.lon) >= 400
+    );
+    const entry = { lat, lon, cachedAt: now, pois };
+    savePoiCache([entry, ...dedupedZones]);
     return pois;
   } catch (_) {
     return zones.flatMap(z => z.pois || []);
@@ -261,13 +297,15 @@ export async function ensureLandmarksCached(lat, lon) {
 }
 
 export function findNearbyLandmark(lat, lon) {
+  if (!isValidLatLon(lat, lon)) return null;
   const zones = loadPoiCache();
   let best = null;
   for (const z of zones) {
     for (const p of z.pois || []) {
+      if (!isValidLatLon(p?.lat, p?.lon)) continue;
       const d = distanceMeters(lat, lon, p.lat, p.lon);
       if (d <= POI_MATCH_METERS && (!best || d < best.dist)) {
-        best = { name: p.name, dist: Math.round(d) };
+        best = { name: p.name || "Punto destacado", dist: Math.round(d) };
       }
     }
   }
@@ -275,10 +313,11 @@ export function findNearbyLandmark(lat, lon) {
 }
 
 export function findNearbyLandmarkWithCustom(lat, lon, customLandmarks = []) {
+  if (!isValidLatLon(lat, lon)) return null;
   const osmPoi = findNearbyLandmark(lat, lon);
   let best = osmPoi;
   for (const cp of customLandmarks || []) {
-    if (typeof cp.lat !== "number" || typeof cp.lon !== "number") continue;
+    if (!isValidLatLon(cp?.lat, cp?.lon)) continue;
     const d = distanceMeters(lat, lon, cp.lat, cp.lon);
     if (d <= POI_MATCH_METERS && (!best || d < best.dist)) {
       best = { name: cp.name || "Punto marcado", dist: Math.round(d) };
@@ -288,7 +327,7 @@ export function findNearbyLandmarkWithCustom(lat, lon, customLandmarks = []) {
 }
 
 export function resolvePlaceLabel(lat, lon, customLandmarks = [], territories = []) {
-  if (typeof lat !== "number" || typeof lon !== "number") {
+  if (!isValidLatLon(lat, lon)) {
     return { placeName: "Ubicación sin registrar", coordsText: "Sin coordenadas" };
   }
   const coordsText = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
@@ -296,7 +335,9 @@ export function resolvePlaceLabel(lat, lon, customLandmarks = [], territories = 
   if (landmark?.name) {
     return { placeName: `${landmark.name} (${landmark.dist} m)`, coordsText };
   }
-  const nearTerr = (territories || []).find(t => typeof t.lat === "number" && typeof t.lon === "number" && distanceMeters(lat, lon, t.lat, t.lon) <= 180);
+  const nearTerr = (territories || []).find(
+    t => isValidLatLon(t?.lat, t?.lon) && distanceMeters(lat, lon, t.lat, t.lon) <= 180
+  );
   if (nearTerr?.name) {
     const labelName = nearTerr.customName?.trim() || nearTerr.name;
     return { placeName: `Cerca de ${labelName}`, coordsText };

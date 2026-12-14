@@ -25,6 +25,7 @@ import {
   enableDeviceCompass,
   map,
   openClassicRadarModal,
+  renderChests,
   renderDailyRoute,
   renderMemories,
   renderSupplyPosts,
@@ -61,7 +62,10 @@ window.closeSheet = closeSheet;
 
 const ENEMY_PATROL_INTERVAL_MS = 4500;
 const PROXIMITY_CHECK_INTERVAL_MS = 1500;
+const UNFOCUSED_RESPAWN_MS = 20 * 60 * 1000;
+
 let compassTapCount = 0;
+let hiddenAtTs = null;
 
 function hasCoords(lat, lon) {
   return typeof lat === "number" && typeof lon === "number" && !Number.isNaN(lat) && !Number.isNaN(lon);
@@ -117,6 +121,43 @@ document.addEventListener("pointerdown", () => {
     getAudioContext();
   }
 }, { passive: true });
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    hiddenAtTs = Date.now();
+    return;
+  }
+
+  const nowTs = Date.now();
+  const awayMs = hiddenAtTs ? nowTs - hiddenAtTs : 0;
+  hiddenAtTs = null;
+
+  checkAndResetDailyRouteIfNeeded(nowTs);
+  pruneExpiredSupplyPosts(nowTs);
+
+  if (awayMs >= UNFOCUSED_RESPAWN_MS && !isMinigameActive()) {
+    if (state.hasRealGps && state.gpsGraceDone && hasCoords(state.lat, state.lon)) {
+      void generateChests(30, false);
+      void ensureSupplyPostsAround(state.lat, state.lon);
+      void ensureTavernNodesAround(state.lat, state.lon);
+    } else {
+      renderChests();
+      renderSupplyPosts();
+    }
+    renderTerritories();
+    renderTavernNodes();
+    renderMemories();
+    renderDailyRoute();
+    updateHud();
+    showToast("🌊 20+ min sin foco: mapa y encuentros renovados");
+  } else {
+    renderChests();
+    renderSupplyPosts();
+    renderTerritories();
+    renderTavernNodes();
+    updateHud();
+  }
+});
 
 document.getElementById("modalBackdrop")?.addEventListener("click", e => {
   const backdrop = document.getElementById("modalBackdrop");
@@ -224,7 +265,10 @@ setInterval(() => {
 startMapUiLoops();
 loadSave();
 checkAndResetDailyRouteIfNeeded(Date.now());
+pruneExpiredSupplyPosts(Date.now());
 applyPointerVisualStyle();
+renderChests();
+renderSupplyPosts();
 renderTerritories();
 renderTavernNodes();
 renderMemories();

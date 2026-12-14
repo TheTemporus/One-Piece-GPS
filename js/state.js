@@ -727,6 +727,7 @@ export const state = {
   nextBusterCallAt: 0,
   busterCallUntil: 0,
   busterCallWonCount: 0,
+  globalEnemyCooldownUntil: 0,
   activeAdmirals: [],
   enemyAlertTracker: {},
   morgansNews: [],
@@ -1147,6 +1148,9 @@ export function exportSaveData() {
   syncDailyTracker();
   const nowTs = Date.now();
   const activePosts = pruneSupplyPostsList(state.supplyPosts, nowTs);
+  const persistedChests = Array.isArray(state.chests)
+    ? state.chests.filter(c => c && !c.opened).slice(0, MAX_ACTIVE_NODES)
+    : [];
   const persistedRoute = state.dailyRouteDay === getLocalDayKey(nowTs) && !isEndOfDayPurgeWindow(nowTs) && Array.isArray(state.dailyRoutePoints)
     ? state.dailyRoutePoints.slice(-MAX_DAILY_ROUTE_POINTS)
     : [];
@@ -1193,6 +1197,9 @@ export function exportSaveData() {
     dailyRoutePoints: persistedRoute,
     dailyRouteDay: state.dailyRouteDay,
     showDailyRoute: state.showDailyRoute,
+    chests: persistedChests,
+    activeChain: state.activeChain,
+    selectedChestId: state.selectedChestId,
     chainsCompleted: state.chainsCompleted,
     lastTreasureChainDay: state.lastTreasureChainDay,
     nodeFilter: state.nodeFilter,
@@ -1217,6 +1224,7 @@ export function exportSaveData() {
     nextBusterCallAt: state.nextBusterCallAt,
     busterCallUntil: state.busterCallUntil,
     busterCallWonCount: state.busterCallWonCount,
+    globalEnemyCooldownUntil: Number(state.globalEnemyCooldownUntil || 0),
     morgansNews: Array.isArray(state.morgansNews) ? state.morgansNews.slice(0, 35) : [],
     flashBounty: state.flashBounty,
     flashBountyDoneCount: state.flashBountyDoneCount,
@@ -1302,6 +1310,11 @@ export function applyLoadedSave(parsed) {
     ? parsed.dailyRoutePoints.slice(-MAX_DAILY_ROUTE_POINTS)
     : [];
   state.showDailyRoute = typeof parsed.showDailyRoute === "boolean" ? parsed.showDailyRoute : true;
+  state.chests = Array.isArray(parsed.chests)
+    ? parsed.chests.filter(c => c && !c.opened).slice(0, MAX_ACTIVE_NODES)
+    : [];
+  state.activeChain = parsed.activeChain && typeof parsed.activeChain === "object" ? parsed.activeChain : null;
+  state.selectedChestId = typeof parsed.selectedChestId === "string" ? parsed.selectedChestId : null;
   state.chainsCompleted = typeof parsed.chainsCompleted === "number" ? parsed.chainsCompleted : 0;
   state.lastTreasureChainDay = typeof parsed.lastTreasureChainDay === "string" ? parsed.lastTreasureChainDay : null;
   state.nodeFilter = MAP_NODE_FILTERS[parsed.nodeFilter] ? parsed.nodeFilter : "all";
@@ -1326,6 +1339,7 @@ export function applyLoadedSave(parsed) {
   state.nextBusterCallAt = typeof parsed.nextBusterCallAt === "number" ? parsed.nextBusterCallAt : 0;
   state.busterCallUntil = typeof parsed.busterCallUntil === "number" ? parsed.busterCallUntil : 0;
   state.busterCallWonCount = typeof parsed.busterCallWonCount === "number" ? parsed.busterCallWonCount : 0;
+  state.globalEnemyCooldownUntil = typeof parsed.globalEnemyCooldownUntil === "number" ? parsed.globalEnemyCooldownUntil : 0;
   state.activeAdmirals = [];
   state.enemyAlertTracker = {};
   state.morgansNews = Array.isArray(parsed.morgansNews) ? parsed.morgansNews.slice(0, 35) : [];

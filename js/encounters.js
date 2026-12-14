@@ -85,6 +85,9 @@ import {
 const MIN_NODE_SEPARATION_M = 48;
 const ENEMY_PROXIMITY_ATTACK_RADIUS_M = 32;
 const ENEMY_ATTACK_COOLDOWN_MS = 28000;
+const GLOBAL_ENEMY_LOSS_COOLDOWN_MS = 60000;
+const ENEMY_CHEST_PICKUP_RADIUS_M = 35;
+const ENEMY_CHEST_PICKUP_CHANCE = 0.25;
 const enemyAttackCooldowns = new Map();
 
 let activePokestopTimer = null;
@@ -92,6 +95,7 @@ let activeIntroTimer = null;
 let pendingEpicCelebration = null;
 let isClosingSheetInternally = false;
 let activeManagedTerritoryId = null;
+let activeEnemyEncounterSession = null;
 let lastBusterWarningAt = 0;
 
 let onRenderMissionsSheet = () => {};
@@ -129,6 +133,19 @@ function refreshTerritoryViews(terrId = activeManagedTerritoryId) {
   if (terrId && activeManagedTerritoryId === terrId && (state.territories || []).some(t => t.id === terrId)) {
     openTerritoryManageSheet(terrId);
   }
+}
+
+function getGlobalEnemyCooldownRemainingMs(nowTs = Date.now()) {
+  const until = Number(state.globalEnemyCooldownUntil || 0);
+  if (!Number.isFinite(until) || until <= nowTs) return 0;
+  return until - nowTs;
+}
+
+function setGlobalEnemyLossCooldown(nowTs = Date.now()) {
+  state.globalEnemyCooldownUntil = Math.max(
+    Number(state.globalEnemyCooldownUntil || 0),
+    nowTs + GLOBAL_ENEMY_LOSS_COOLDOWN_MS
+  );
 }
 
 // --- NOMBRES COMBINATORIOS SIN REPETIR (COFRES Y FAROS) ---
@@ -265,7 +282,7 @@ export function getEffectiveEncounterRounds(chest) {
   return Math.max(1, baseRounds);
 }
 
-// --- INTRODUCCIÓN ÉPICA ANTES DEL MINIJUEGO ---
+// --- INTRODUCCIÓN ÉPICA ANTES DEL MINIJUEGO / CONQUISTA ---
 function clearEpicIntroTimer() {
   if (activeIntroTimer) {
     clearTimeout(activeIntroTimer);
@@ -325,6 +342,45 @@ function showEpicEncounterIntro(chest, onProceed) {
   setTimeout(() => {
     const btn = document.getElementById("epicIntroGoBtn");
     if (btn) btn.addEventListener("click", launchNow, { once: true });
+  }, 0);
+}
+
+function showTerritoryConquestIntro(territory, postName, onDone = null) {
+  clearEpicIntroTimer();
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearEpicIntroTimer();
+    isClosingSheetInternally = true;
+    try {
+      closeSheet();
+    } finally {
+      isClosingSheetInternally = false;
+    }
+    if (typeof onDone === "function") onDone();
+  };
+
+  playFeedback("open");
+  openSheet(`
+    <div class="epic-intro-card epic-rarity-gold">
+      <div class="epic-intro-kicker">🏴‍☠️ NUEVO TERRITORIO CONQUISTADO</div>
+      <h2 class="epic-intro-title">🏴‍☠️ ${escapeHtml(territory?.name || `Territorio de ${postName}`)}</h2>
+      <p class="epic-intro-sub">Bandera izada sobre <strong>${escapeHtml(postName)}</strong> · Bastión Nivel ${territory?.level || 1}</p>
+      <div class="epic-intro-meta">
+        <span>📡 Radio: ${territory?.radius || getTerritoryRadiusForLevel(1)} m</span>
+        <span>💰 Tributo base: +${territory?.income || 30} Berries/día</span>
+      </div>
+      <div class="epic-intro-actions">
+        <button type="button" id="epicTerritoryGoBtn" class="btn-gold">⚡ ¡A conquistar los mares!</button>
+      </div>
+    </div>
+  `);
+
+  activeIntroTimer = setTimeout(finish, 1800);
+  setTimeout(() => {
+    const btn = document.getElementById("epicTerritoryGoBtn");
+    if (btn) btn.addEventListener("click", finish, { once: true });
   }, 0);
 }
 
@@ -396,7 +452,40 @@ export function clearPokestopTimer() {
   }
 }
 
+function handleEnemySheetEscapePenalty() {
+  const session = activeEnemyEncounterSession;
+  activeEnemyEncounterSession = null;
+  if (!session || !session.active) return;
+
+  const chest = (state.chests || []).find(c => c.id === session.chestId);
+  if (chest && chest.opened) return;
+
+  const basePenalty = Math.max(15, Number(session.penalty || 45) || 45);
+  const stakeLoss = Math.max(0, Number(state.allInStake || 0) || 0);
+  state.allInStake = 0;
+  const totalLoss = basePenalty + stakeLoss;
+
+  state.berries = Math.max(0, (Number(state.berries) || 0) - totalLoss);
+  state.streakCount = 0;
+  setGlobalEnemyLossCooldown(Date.now());
+
+  if (chest && chest.isAmbush && chest.rarity?.kind !== "enemy") {
+    state.chests = (state.chests || []).filter(c => c.id !== chest.id);
+    renderChests();
+  }
+
+  saveProgress();
+  updateHud();
+  playFeedback("trap");
+  showToast(`🏃 Huiste de la ronda de enemigos: -${totalLoss} Berries · 60s sin ataques enemigos`);
+}
+
 export function cancelMinigame(skipCloseSheet = false, notifyCancel = true) {
+  const hadEnemySession = Boolean(activeEnemyEncounterSession?.active);
+  if (hadEnemySession) {
+    handleEnemySheetEscapePenalty();
+  }
+
   clearActiveMinigame();
   clearPokestopTimer();
   clearEpicIntroTimer();
@@ -411,7 +500,7 @@ export function cancelMinigame(skipCloseSheet = false, notifyCancel = true) {
       isClosingSheetInternally = false;
     }
   }
-  if (notifyCancel) {
+  if (!hadEnemySession && notifyCancel) {
     showToast("Encuentro aplazado (sigue en el mapa)");
   }
 }
@@ -589,10 +678,13 @@ export async function stepEnemiesPatrol() {
   if (!Array.isArray(state.chests) || !state.chests.length) return;
   const maxLeashRadius = Math.max((state.radiusMeters || 650) + 140, 720);
   let movedAny = false;
+  let pickedUpAny = false;
 
-  for (const node of state.chests) {
+  for (const node of [...state.chests]) {
     if (!node || node.opened) continue;
-    const isEnemy = node.rarity?.kind === "enemy" || Boolean(node.isAmbush);
+    // Un cofre emboscada no es un enemigo móvil: no debe patrullar
+    if (node.isAmbush && node.rarity?.kind !== "enemy") continue;
+    const isEnemy = node.rarity?.kind === "enemy" || Boolean(node.rarity?.isAdmiral);
     if (!isEnemy) continue;
 
     const stepMeters = 8 + Math.random() * 10;
@@ -611,15 +703,39 @@ export async function stepEnemiesPatrol() {
     node.lat = nextPt.lat;
     node.lon = nextPt.lon;
     movedAny = true;
+
+    // A veces los enemigos recogen cofres cercanos y los hacen desaparecer
+    if (Math.random() < ENEMY_CHEST_PICKUP_CHANCE) {
+      const nearbyChest = (state.chests || []).find(other => {
+        if (!other || other.id === node.id || other.opened) return false;
+        const otherIsEnemy = other.rarity?.kind === "enemy" || Boolean(other.isAmbush);
+        if (otherIsEnemy) return false;
+        return distanceMeters(node.lat, node.lon, other.lat, other.lon) <= ENEMY_CHEST_PICKUP_RADIUS_M;
+      });
+
+      if (nearbyChest) {
+        if (nearbyChest.chainMeta && state.activeChain?.chestId === nearbyChest.id) {
+          state.activeChain = null;
+        }
+        if (state.selectedChestId === nearbyChest.id) {
+          state.selectedChestId = null;
+        }
+        state.chests = state.chests.filter(c => c.id !== nearbyChest.id);
+        pickedUpAny = true;
+        showToast(`🏴‍☠️ ${node.rarity?.name || node.title} recogió "${nearbyChest.title}" y se llevó el botín`);
+      }
+    }
   }
 
-  if (movedAny) {
+  if (movedAny || pickedUpAny) {
+    saveProgress();
     renderChests();
     updateHud();
   }
 }
 
 export function stepEnemyProximityAttacks(nowTs = Date.now()) {
+  if (getGlobalEnemyCooldownRemainingMs(nowTs) > 0) return false;
   if (!state.hasRealGps || !state.gpsGraceDone) return false;
   if (typeof state.lat !== "number" || typeof state.lon !== "number") return false;
   if (!Array.isArray(state.chests) || !state.chests.length) return false;
@@ -663,6 +779,7 @@ function pickRandomBusterIntervalMs(nowTs = Date.now()) {
 }
 
 export async function triggerBusterCall(nowTs = Date.now()) {
+  if (getGlobalEnemyCooldownRemainingMs(nowTs) > 0) return;
   if (typeof state.lat !== "number" || typeof state.lon !== "number") return;
   const wantedTier = getWantedTier();
   const wantedLevel = wantedTier?.level || 0;
@@ -731,6 +848,7 @@ export function syncBusterCallSchedule(nowTs = Date.now()) {
   if (!state.nextBusterCallAt || state.nextBusterCallAt <= nowTs - BUSTER_CALL_MAX_INTERVAL_MS) {
     state.nextBusterCallAt = nowTs + pickRandomBusterIntervalMs(nowTs);
   }
+  if (getGlobalEnemyCooldownRemainingMs(nowTs) > 0) return;
   const timeLeft = state.nextBusterCallAt - nowTs;
   if (timeLeft > 0 && timeLeft <= 45000 && (!state.busterCallUntil || nowTs >= state.busterCallUntil)) {
     if (nowTs - lastBusterWarningAt >= 30000) {
@@ -1157,6 +1275,14 @@ export function spinSupplyPost(postId) {
         <div class="card-sub">Parada girada · Ya puedes reclamar su territorio</div>
       `;
     }
+    // Refresca el botón de conquistar sin cerrar el modal para permitir conquistar de inmediato
+    const conquerBtn = document.getElementById("conquerPostTerritoryBtn");
+    const conquestCost = getTerritoryConquestCost((state.territories || []).length);
+    const alreadyClaimed = (state.territories || []).some(t => t.postId === post.id);
+    if (conquerBtn && !alreadyClaimed) {
+      conquerBtn.disabled = state.berries < conquestCost;
+      conquerBtn.textContent = `🏴‍☠️ Conquistar (${conquestCost} 💰)`;
+    }
     showToast(`⚓ ${post.name}: +${berriesGain} Berries${itemMsg}`);
   }, 1150);
 }
@@ -1196,10 +1322,11 @@ export function conquerSupplyPostTerritory(postId) {
     return;
   }
 
+  clearPokestopTimer();
   state.berries -= cost;
   state.territoriesClaimedToday = (state.territoriesClaimedToday || 0) + 1;
   const initRadius = getTerritoryRadiusForLevel(1);
-  state.territories.unshift({
+  const newTerritory = {
     id: `terr_post_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
     postId: post.id,
     name: `Territorio de ${post.name}`,
@@ -1211,8 +1338,10 @@ export function conquerSupplyPostTerritory(postId) {
     income: 30,
     pendingInvestment: 0,
     totalInvested: cost,
-    lastTributeDay: null
-  });
+    lastTributeDay: null,
+    owned: true
+  };
+  state.territories.unshift(newTerritory);
   state.territories = state.territories.slice(0, MAX_TERRITORIES);
   publishMorgansEdition({
     tag: "TERRITORIO",
@@ -1221,12 +1350,12 @@ export function conquerSupplyPostTerritory(postId) {
   });
 
   updateMissionProgress(null, false, false);
-  playFeedback("open");
   saveProgress();
   renderTerritories();
   updateHud();
-  closeSheet();
-  showToast(`🏴‍☠️ Territorio reclamado en ${post.name} (Nv.1 · ${initRadius} m)`);
+  showTerritoryConquestIntro(newTerritory, post.name, () => {
+    showToast(`🏴‍☠️ Territorio conquistado en ${post.name} (Nv.1 · ${initRadius} m)`);
+  });
 }
 
 export function openSupplyPostModal(postId) {
@@ -1272,7 +1401,7 @@ export function openSupplyPostModal(postId) {
     </div>
     <div class="control-row">
       <button class="btn-gold" style="flex:1;" ${(!ready || !inReach) ? "disabled" : ""} onclick="spinSupplyPost('${safeId}')">${!inReach ? `Acércate (${d} m)` : (ready ? "🎡 Girar medallón" : `Enfriamiento (${formatRemainingMs(rem)})`)}</button>
-      <button class="btn-secondary" ${!canClaimTerritory ? "disabled" : ""} onclick="conquerSupplyPostTerritory('${safeId}')">${alreadyClaimed ? "🏴‍☠️ Ya reclamada" : (!hasSpun ? `🎡 Gira primero (${conquestCost} 💰)` : `🏴‍☠️ Territorio (${conquestCost} 💰)`)}</button>
+      <button id="conquerPostTerritoryBtn" class="btn-secondary" ${!canClaimTerritory ? "disabled" : ""} onclick="conquerSupplyPostTerritory('${safeId}')">${alreadyClaimed ? "🏴‍☠️ Ya reclamada" : (!hasSpun ? `🎡 Gira primero (${conquestCost} 💰)` : `🏴‍☠️ Conquistar (${conquestCost} 💰)`)}</button>
       <button class="btn-secondary" onclick="closeSheet()">Cerrar</button>
     </div>
   `);
@@ -1520,6 +1649,7 @@ function pickEncounter(forcedId = null) {
 
 function maybeRollAmbush(chest) {
   if (!chest || chest.chainMeta || chest.isBusterCall || chest.isAdmiral) return false;
+  if (getGlobalEnemyCooldownRemainingMs(Date.now()) > 0) return false;
   const now = Date.now();
   if (now - (state.lastAmbushAt || 0) < AMBUSH_COOLDOWN_MS) return false;
   const isEnemy = chest.rarity.kind === "enemy";
@@ -1853,6 +1983,7 @@ export function claimMission(missionId) {
 
 export function finalizeEncounter(chest, won, reasonText = "") {
   if (!chest || chest.opened) return;
+  activeEnemyEncounterSession = null;
   isClosingSheetInternally = true;
   try {
     closeSheet();
@@ -1869,13 +2000,25 @@ export function finalizeEncounter(chest, won, reasonText = "") {
   if (!won) {
     if ((state.inventory.shield || 0) > 0) {
       state.inventory.shield -= 1;
+      if (isEnemy) setGlobalEnemyLossCooldown(Date.now());
       playFeedback("ping");
       saveProgress();
       updateHud();
       showToast(`🛡️ ¡Escudo de Tripulación activado! (${reasonText || "Derrota anulada"})`);
       return;
     }
-    chest.opened = true;
+
+    const isAmbushChest = Boolean(chest.isAmbush) && chest.rarity.kind !== "enemy";
+    if (isAmbushChest) {
+      state.chests = (state.chests || []).filter(c => c.id !== chest.id);
+    } else {
+      chest.opened = true;
+    }
+
+    if (isEnemy) {
+      setGlobalEnemyLossCooldown(Date.now());
+    }
+
     const chopperMult = hasCrewPerk("chopper_herb") ? 0.9 : 1.0;
     const fruitBonuses = getDevilFruitBonuses(chest);
     const relicBonuses = getRelicBonuses(chest);
@@ -1898,7 +2041,9 @@ export function finalizeEncounter(chest, won, reasonText = "") {
     renderChests();
     saveProgress();
     updateHud();
-    showToast(`💥 ${reasonText || "Derrota"}: -${pen} Berries${stakeUsed > 0 ? ` (incl. apuesta ${stakeUsed})` : ""} · Encuentro perdido`);
+    const cdNote = isEnemy ? " · 60s sin ataques enemigos" : "";
+    const ambushNote = isAmbushChest ? " · Cofre emboscada perdido" : "";
+    showToast(`💥 ${reasonText || "Derrota"}: -${pen} Berries${stakeUsed > 0 ? ` (incl. apuesta ${stakeUsed})` : ""}${ambushNote}${cdNote}`);
     return;
   }
 
@@ -2107,6 +2252,15 @@ export function finalizeEncounter(chest, won, reasonText = "") {
 export function launchEncounterMinigame(chestId, stakeAmount = 0) {
   const chest = state.chests.find(c => c.id === chestId);
   if (!chest || chest.opened) return;
+  const isEnemy = chest.rarity?.kind === "enemy" || Boolean(chest.isAmbush);
+  if (isEnemy) {
+    const cdRem = getGlobalEnemyCooldownRemainingMs(Date.now());
+    if (cdRem > 0) {
+      showToast(`⏳ Enfriamiento tras derrota: ${Math.ceil(cdRem / 1000)}s sin combates enemigos`);
+      return;
+    }
+  }
+
   const cleanStake = Math.max(0, Math.min(state.berries, Math.round(stakeAmount || 0)));
   state.allInStake = cleanStake;
   if (cleanStake > 0) state.allInStreakCount = (state.allInStreakCount || 0) + 1;
@@ -2121,6 +2275,14 @@ export function launchEncounterMinigame(chestId, stakeAmount = 0) {
       rounds: effectiveRounds
     }
   };
+
+  activeEnemyEncounterSession = isEnemy
+    ? {
+        active: true,
+        chestId: chest.id,
+        penalty: Math.max(20, Math.round((chest.rarity?.penalty || 60) * 0.65))
+      }
+    : null;
 
   const runGame = () => {
     startRandomMinigame(encounterForGame, { openSheet, closeSheet, finalizeEncounter, showToast });
