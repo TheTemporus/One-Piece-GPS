@@ -39,15 +39,23 @@ function getRankTier(chest) {
   return 0;
 }
 
-function getDifficultyConfig(chest) {
+function getTotalRounds(chest) {
+  const raw = Number(chest?.rounds ?? chest?.rarity?.rounds ?? 1);
+  if (!Number.isFinite(raw) || raw < 1) return 1;
+  return Math.min(4, Math.floor(raw));
+}
+
+function getDifficultyConfig(chest, roundNum = 1) {
   const isEnemy = chest?.rarity?.kind === "enemy";
   const isAmbush = Boolean(chest?.isAmbush);
   const tier = getRankTier(chest);
-  const hardScale = (isEnemy ? 1 : 0) + (isAmbush ? 1 : 0) + tier;
+  const roundBoost = Math.max(0, roundNum - 1) * 0.65;
+  const hardScale = (isEnemy ? 1 : 0) + (isAmbush ? 1 : 0) + tier + roundBoost;
   return {
     isEnemy,
     isAmbush,
     tier,
+    roundNum,
     isHard: hardScale >= 2,
     pulseStep: 2.2 + hardScale * 0.45,
     blitzSeconds: Math.max(4, 7 - Math.floor(hardScale * 0.7)),
@@ -61,11 +69,16 @@ function getDifficultyConfig(chest) {
   };
 }
 
+function buildRoundHeader(baseHeader, roundNum, totalRounds) {
+  if (totalRounds <= 1) return baseHeader;
+  return `${baseHeader} · <strong>Ronda ${roundNum}/${totalRounds}</strong>`;
+}
+
 const MINIGAMES = {
   pulse: {
     id: "pulse",
-    mount({ chest, headerNote, cancel, finish, openSheet }) {
-      const cfg = getDifficultyConfig(chest);
+    mount({ chest, roundNum, totalRounds, headerNote, cancel, advanceOrFinish, openSheet }) {
+      const cfg = getDifficultyConfig(chest, roundNum);
       let pos = 0;
       let dir = 1;
       let resolved = false;
@@ -75,7 +88,7 @@ const MINIGAMES = {
           <h3 style="margin:0;">⚡ Golpe de Haki</h3>
           <button class="close-btn" id="mgCloseBtn">✕</button>
         </div>
-        <div class="card-sub">${headerNote}</div>
+        <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
           <div style="font-size:13px;font-weight:700;">Pulsa cuando la barra esté en la franja dorada</div>
           <div class="pulse-track">
@@ -114,7 +127,7 @@ const MINIGAMES = {
           resolved = true;
           const center = pos + 4;
           const ok = center >= 37 && center <= 63;
-          finish(ok, ok ? "Golpe certero" : "Fuera de tiempo");
+          advanceOrFinish(ok, ok ? "Golpe certero" : "Fuera de tiempo");
         };
       }
     }
@@ -122,7 +135,7 @@ const MINIGAMES = {
 
   duel: {
     id: "duel",
-    mount({ headerNote, cancel, finish, openSheet, showToast }) {
+    mount({ roundNum, totalRounds, headerNote, cancel, advanceOrFinish, openSheet, showToast }) {
       let resolved = false;
       const enemyMoves = ["attack", "guard", "counter"];
       const enemyPick = enemyMoves[Math.floor(Math.random() * enemyMoves.length)];
@@ -137,7 +150,7 @@ const MINIGAMES = {
           <h3 style="margin:0;">⚔️ Duelo Pirata</h3>
           <button class="close-btn" id="mgCloseBtn">✕</button>
         </div>
-        <div class="card-sub">${headerNote}</div>
+        <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
           <div style="font-size:13px;font-weight:700;">Elige tu movimiento para superar al rival</div>
           <div class="card-sub">Ataque vence a Guardia · Guardia a Contraataque · Contraataque a Ataque (empate = ventaja de capitán)</div>
@@ -163,7 +176,7 @@ const MINIGAMES = {
             (myMove === "counter" && enemyPick === "attack");
           const won = beats || (myMove === enemyPick && Math.random() < 0.55);
           showToast(`Rival usó ${moveLabel[enemyPick]} · ${won ? "¡Ganaste!" : "Te superó"}`);
-          finish(won, won ? "Duelo ganado" : "Superado en el duelo");
+          advanceOrFinish(won, won ? "Duelo ganado" : "Superado en el duelo");
         };
       });
     }
@@ -171,8 +184,8 @@ const MINIGAMES = {
 
   blitz: {
     id: "blitz",
-    mount({ chest, headerNote, cancel, finish, openSheet }) {
-      const cfg = getDifficultyConfig(chest);
+    mount({ chest, roundNum, totalRounds, headerNote, cancel, advanceOrFinish, openSheet }) {
+      const cfg = getDifficultyConfig(chest, roundNum);
       let resolved = false;
       let timeLeft = cfg.blitzSeconds;
       let goodLeft = 0;
@@ -193,7 +206,7 @@ const MINIGAMES = {
           <h3 style="margin:0;">🏴‍☠️ Saqueo Relámpago</h3>
           <button class="close-btn" id="mgCloseBtn">✕</button>
         </div>
-        <div class="card-sub">${headerNote}</div>
+        <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
           <div style="font-size:13px;font-weight:700;">
             Toca los tesoros (💎) y evita las bombas (💣) · <span id="blitzTimer">${timeLeft}s</span>
@@ -220,7 +233,7 @@ const MINIGAMES = {
           if (timerEl) timerEl.textContent = `${Math.max(0, timeLeft)}s`;
           if (timeLeft <= 0) {
             resolved = true;
-            finish(false, "Se acabó el tiempo de saqueo");
+            advanceOrFinish(false, "Se acabó el tiempo de saqueo");
           }
         }, 1000),
         "interval"
@@ -232,13 +245,13 @@ const MINIGAMES = {
           tile.classList.add("picked");
           if (tile.dataset.good !== "1") {
             resolved = true;
-            finish(false, "¡Pisaste una bomba!");
+            advanceOrFinish(false, "¡Pisaste una bomba!");
             return;
           }
           goodLeft -= 1;
           if (goodLeft <= 0) {
             resolved = true;
-            finish(true, "Saqueo completado");
+            advanceOrFinish(true, "Saqueo completado");
           }
         };
       });
@@ -247,14 +260,14 @@ const MINIGAMES = {
 
   lockpick: {
     id: "lockpick",
-    mount({ chest, headerNote, cancel, finish, openSheet }) {
-      const cfg = getDifficultyConfig(chest);
+    mount({ chest, roundNum, totalRounds, headerNote, cancel, advanceOrFinish, openSheet }) {
+      const cfg = getDifficultyConfig(chest, roundNum);
       const symbols = [
         { id: "anchor", glyph: "⚓", name: "Ancla" },
         { id: "skull", glyph: "💀", name: "Calavera" },
         { id: "meat", glyph: "🍖", name: "Carne" }
       ];
-      const seqLen = cfg.tier >= 2 ? 4 : 3;
+      const seqLen = cfg.tier >= 2 || roundNum >= 2 ? 4 : 3;
       const seq = Array.from({ length: seqLen }, () => symbols[Math.floor(Math.random() * symbols.length)]);
       let stepIdx = 0;
       let timeLeft = cfg.lockSeconds;
@@ -265,7 +278,7 @@ const MINIGAMES = {
           <h3 style="margin:0;">🔐 Forzar Cerradura</h3>
           <button class="close-btn" id="mgCloseBtn">✕</button>
         </div>
-        <div class="card-sub">${headerNote}</div>
+        <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
           <div style="font-size:13px;font-weight:700;">
             Repite la secuencia · <span id="lockTimer">${timeLeft}s</span>
@@ -295,7 +308,7 @@ const MINIGAMES = {
           if (timerEl) timerEl.textContent = `${Math.max(0, timeLeft)}s`;
           if (timeLeft <= 0) {
             resolved = true;
-            finish(false, "Cerradura bloqueada por tiempo");
+            advanceOrFinish(false, "Cerradura bloqueada por tiempo");
           }
         }, 1000),
         "interval"
@@ -307,13 +320,13 @@ const MINIGAMES = {
           const expected = seq[stepIdx]?.id;
           if (btn.dataset.sym !== expected) {
             resolved = true;
-            finish(false, "Combinación incorrecta");
+            advanceOrFinish(false, "Combinación incorrecta");
             return;
           }
           stepIdx += 1;
           if (stepIdx >= seq.length) {
             resolved = true;
-            finish(true, "Cerradura abierta");
+            advanceOrFinish(true, "Cerradura abierta");
           }
         };
       });
@@ -322,8 +335,8 @@ const MINIGAMES = {
 
   lookout_hunt: {
     id: "lookout_hunt",
-    mount({ chest, headerNote, cancel, finish, openSheet }) {
-      const cfg = getDifficultyConfig(chest);
+    mount({ chest, roundNum, totalRounds, headerNote, cancel, advanceOrFinish, openSheet }) {
+      const cfg = getDifficultyConfig(chest, roundNum);
       let hits = 0;
       let timeLeft = cfg.huntSeconds;
       let activeCell = Math.floor(Math.random() * 9);
@@ -334,7 +347,7 @@ const MINIGAMES = {
           <h3 style="margin:0;">🎯 Caza de Vigías</h3>
           <button class="close-btn" id="mgCloseBtn">✕</button>
         </div>
-        <div class="card-sub">${headerNote}</div>
+        <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
           <div style="font-size:13px;font-weight:700;">
             Toca <span id="huntHits">0</span>/${cfg.huntTargetHits} objetivos (🎯) · <span id="huntTimer">${timeLeft}s</span>
@@ -375,7 +388,7 @@ const MINIGAMES = {
           if (timerEl) timerEl.textContent = `${Math.max(0, timeLeft)}s`;
           if (timeLeft <= 0) {
             resolved = true;
-            finish(false, "Se escaparon los vigías");
+            advanceOrFinish(false, "Se escaparon los vigías");
           }
         }, 1000),
         "interval"
@@ -388,7 +401,7 @@ const MINIGAMES = {
           if (hitsEl) hitsEl.textContent = String(hits);
           if (hits >= cfg.huntTargetHits) {
             resolved = true;
-            finish(true, "Objetivos abatidos");
+            advanceOrFinish(true, "Objetivos abatidos");
             return;
           }
           activeCell = (activeCell + 2) % 9;
@@ -400,7 +413,7 @@ const MINIGAMES = {
 
   barrel_shell: {
     id: "barrel_shell",
-    mount({ headerNote, cancel, finish, openSheet, showToast }) {
+    mount({ roundNum, totalRounds, headerNote, cancel, advanceOrFinish, openSheet, showToast }) {
       let resolved = false;
       let winningIdx = Math.floor(Math.random() * 3);
       let swLeft = 3;
@@ -410,7 +423,7 @@ const MINIGAMES = {
           <h3 style="margin:0;">🛢️ Trile de Barriles</h3>
           <button class="close-btn" id="mgCloseBtn">✕</button>
         </div>
-        <div class="card-sub">${headerNote}</div>
+        <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
           <div style="font-size:13px;font-weight:700;" id="shellStatus">Mezclando barriles...</div>
           <div class="duel-grid">
@@ -450,7 +463,7 @@ const MINIGAMES = {
           const pick = Number(btn.dataset.idx);
           const won = pick === winningIdx;
           showToast(won ? "¡Acertaste el barril!" : `Estaba en el Barril ${winningIdx + 1}`);
-          finish(won, won ? "Barril acertado" : "Barril vacío");
+          advanceOrFinish(won, won ? "Barril acertado" : "Barril vacío");
         };
       });
     }
@@ -458,8 +471,8 @@ const MINIGAMES = {
 
   cannon_charge: {
     id: "cannon_charge",
-    mount({ chest, headerNote, cancel, finish, openSheet }) {
-      const cfg = getDifficultyConfig(chest);
+    mount({ chest, roundNum, totalRounds, headerNote, cancel, advanceOrFinish, openSheet }) {
+      const cfg = getDifficultyConfig(chest, roundNum);
       let charge = 0;
       let holding = false;
       let resolved = false;
@@ -469,7 +482,7 @@ const MINIGAMES = {
           <h3 style="margin:0;">💣 Carga del Cañón</h3>
           <button class="close-btn" id="mgCloseBtn">✕</button>
         </div>
-        <div class="card-sub">${headerNote}</div>
+        <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
           <div style="font-size:13px;font-weight:700;">Mantén pulsado y suelta entre 55% y 85% sin reventar</div>
           <div class="pulse-track">
@@ -494,7 +507,7 @@ const MINIGAMES = {
         holding = false;
         resolved = true;
         const ok = charge >= 55 && charge <= 85;
-        finish(ok, ok ? `Disparo al ${Math.round(charge)}%` : `Potencia fallida (${Math.round(charge)}%)`);
+        advanceOrFinish(ok, ok ? `Disparo al ${Math.round(charge)}%` : `Potencia fallida (${Math.round(charge)}%)`);
       };
 
       const startHold = e => {
@@ -517,7 +530,7 @@ const MINIGAMES = {
             holding = false;
             resolved = true;
             window.removeEventListener("pointerup", releaseHold);
-            finish(false, "¡Cañón sobrecargado!");
+            advanceOrFinish(false, "¡Cañón sobrecargado!");
             return;
           }
           if (bar) bar.style.left = `${Math.min(92, charge)}%`;
@@ -530,8 +543,8 @@ const MINIGAMES = {
 
   reflex_burst: {
     id: "reflex_burst",
-    mount({ chest, headerNote, cancel, finish, openSheet }) {
-      const cfg = getDifficultyConfig(chest);
+    mount({ chest, roundNum, totalRounds, headerNote, cancel, advanceOrFinish, openSheet }) {
+      const cfg = getDifficultyConfig(chest, roundNum);
       let hits = 0;
       let timeLeft = cfg.reflexSeconds;
       let litIdx = Math.floor(Math.random() * 3);
@@ -542,7 +555,7 @@ const MINIGAMES = {
           <h3 style="margin:0;">⚡ Ráfaga de Reflejos</h3>
           <button class="close-btn" id="mgCloseBtn">✕</button>
         </div>
-        <div class="card-sub">${headerNote}</div>
+        <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
           <div style="font-size:13px;font-weight:700;">
             Pulsa el botón iluminado (🔥) <span id="reflexCount">0</span>/${cfg.reflexTargetHits} veces · <span id="reflexTimer">${timeLeft}s</span>
@@ -578,7 +591,7 @@ const MINIGAMES = {
           if (timerEl) timerEl.textContent = `${Math.max(0, timeLeft)}s`;
           if (timeLeft <= 0) {
             resolved = true;
-            finish(false, "Se acabó el tiempo de reflejos");
+            advanceOrFinish(false, "Se acabó el tiempo de reflejos");
           }
         }, 1000),
         "interval"
@@ -589,14 +602,14 @@ const MINIGAMES = {
           if (resolved) return;
           if (i !== litIdx) {
             resolved = true;
-            finish(false, "Pulsaste el botón equivocado");
+            advanceOrFinish(false, "Pulsaste el botón equivocado");
             return;
           }
           hits += 1;
           if (countEl) countEl.textContent = String(hits);
           if (hits >= cfg.reflexTargetHits) {
             resolved = true;
-            finish(true, "Reflejos de capitán");
+            advanceOrFinish(true, "Reflejos de capitán");
             return;
           }
           litIdx = (litIdx + 1 + Math.floor(Math.random() * 2)) % 3;
@@ -608,8 +621,8 @@ const MINIGAMES = {
 
   hidden_mines: {
     id: "hidden_mines",
-    mount({ chest, headerNote, cancel, finish, openSheet }) {
-      const cfg = getDifficultyConfig(chest);
+    mount({ chest, roundNum, totalRounds, headerNote, cancel, advanceOrFinish, openSheet }) {
+      const cfg = getDifficultyConfig(chest, roundNum);
       let safeFound = 0;
       let resolved = false;
       const trapSet = new Set();
@@ -622,7 +635,7 @@ const MINIGAMES = {
           <h3 style="margin:0;">🧨 Campo de Minas</h3>
           <button class="close-btn" id="mgCloseBtn">✕</button>
         </div>
-        <div class="card-sub">${headerNote}</div>
+        <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
           <div style="font-size:13px;font-weight:700;">
             Abre <span id="mineFound">0</span>/${cfg.mineGoal} casillas limpias sin tocar una mina (3 trampas ocultas)
@@ -655,7 +668,7 @@ const MINIGAMES = {
             tile.textContent = "💥";
             revealMines();
             resolved = true;
-            finish(false, "¡Detonaste una mina oculta!");
+            advanceOrFinish(false, "¡Detonaste una mina oculta!");
             return;
           }
           tile.textContent = "🪙";
@@ -663,7 +676,7 @@ const MINIGAMES = {
           if (foundEl) foundEl.textContent = String(safeFound);
           if (safeFound >= cfg.mineGoal) {
             resolved = true;
-            finish(true, "Campo cruzado sin rasguños");
+            advanceOrFinish(true, "Campo cruzado sin rasguños");
           }
         };
       });
@@ -686,9 +699,8 @@ export function startRandomMinigame(chest, { openSheet, closeSheet, finalizeEnco
   const pool = isEnemy
     ? ENEMY_MINIGAME_POOL
     : (CHEST_MINIGAME_BY_RANK[chest?.rarity?.id] || CHEST_MINIGAME_BY_RANK.wood);
-  const pickedKey = pool[Math.floor(Math.random() * pool.length)];
-  const game = MINIGAMES[pickedKey];
 
+  const totalRounds = getTotalRounds(chest);
   const rankLabel = chest?.rarity?.name || "Encuentro";
   const rankEmoji = chest?.rarity?.emoji || "📦";
   const chestTitle = chest?.title || "Encuentro";
@@ -709,5 +721,53 @@ export function startRandomMinigame(chest, { openSheet, closeSheet, finalizeEnco
     finalizeEncounter(chest, won, reasonText);
   };
 
-  game.mount({ chest, headerNote, cancel, finish, openSheet, closeSheet, showToast });
+  const runRound = (roundNum, lastKey = null) => {
+    if (!minigameActive) return;
+    const candidates = pool.length > 1 && lastKey ? pool.filter(k => k !== lastKey) : pool;
+    const pickedKey = candidates[Math.floor(Math.random() * candidates.length)];
+    const game = MINIGAMES[pickedKey];
+
+    const advanceOrFinish = (won, reasonText = "") => {
+      if (!won) {
+        finish(false, reasonText);
+        return;
+      }
+      if (roundNum < totalRounds) {
+        for (const t of activeTimers) {
+          if (t.kind === "timeout") clearTimeout(t.id);
+          else clearInterval(t.id);
+        }
+        activeTimers = [];
+        for (const fn of activeCleanups) {
+          try { fn(); } catch (_) {}
+        }
+        activeCleanups = [];
+
+        showToast(`✅ Ronda ${roundNum}/${totalRounds} superada · ¡Siguiente ronda!`);
+        trackTimer(
+          setTimeout(() => {
+            if (!minigameActive) return;
+            runRound(roundNum + 1, pickedKey);
+          }, 320),
+          "timeout"
+        );
+        return;
+      }
+      finish(true, totalRounds > 1 ? `Superado (${totalRounds} rondas)` : reasonText);
+    };
+
+    game.mount({
+      chest,
+      roundNum,
+      totalRounds,
+      headerNote,
+      cancel,
+      advanceOrFinish,
+      openSheet,
+      closeSheet,
+      showToast
+    });
+  };
+
+  runRound(1, null);
 }

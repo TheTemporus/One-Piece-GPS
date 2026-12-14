@@ -36,6 +36,7 @@ import {
   syncWeatherVisualEffects,
   updateGpsWarningBanner
 } from "./ui-core.js";
+import { openTavernSheet } from "./encounters.js";
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -79,7 +80,7 @@ let onGetDiceRemainingMs = () => 0;
 let onGetFilteredChests = () => (state.chests || []).filter(c => !c.opened);
 let onOpenChest = () => {};
 let onOpenSupplyPostModal = () => {};
-let onOpenTavernModal = () => {};
+let onOpenTavernModal = tavernId => openTavernSheet(tavernId);
 let onOpenTerritoryModal = () => {};
 let onFinalizeEncounter = () => {};
 let onGenerateChests = () => {};

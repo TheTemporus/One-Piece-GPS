@@ -88,6 +88,8 @@ const ENEMY_ATTACK_COOLDOWN_MS = 28000;
 const enemyAttackCooldowns = new Map();
 
 let activePokestopTimer = null;
+let activeIntroTimer = null;
+let pendingEpicCelebration = null;
 let isClosingSheetInternally = false;
 let activeManagedTerritoryId = null;
 let lastBusterWarningAt = 0;
@@ -129,6 +131,251 @@ function refreshTerritoryViews(terrId = activeManagedTerritoryId) {
   }
 }
 
+// --- NOMBRES COMBINATORIOS SIN REPETIR (COFRES Y FAROS) ---
+const CHEST_NAME_PARTS = {
+  prefixes: ["Viejo", "Brumoso", "Hundido", "Dorado", "Sombrío", "Errante", "Salitre", "Ancestral", "Sagrado", "Tormentoso"],
+  cores: ["Cofre", "Arcón", "Baúl", "Alijo", "Cofrecillo", "Relicario"],
+  suffixes: ["del Corsario", "de la Calma", "Maldito", "del Abismo", "del Vigía", "de Marea", "Oculto", "Imperial", "de Bruma", "del Alba"]
+};
+
+const POST_NAME_PARTS = {
+  prefixes: ["Faro", "Baliza", "Linterna", "Atalaya", "Torre", "Vela"],
+  cores: ["de", "del", "sobre"],
+  suffixes: ["Arrecife", "Bruma", "Escollo", "Cabo", "Rumbo", "Muelle", "Horizonte", "Siroco", "Canal", "Bajío"]
+};
+
+function collectActiveNodeNameSet(excludeId = null) {
+  const used = new Set();
+  for (const c of (state.chests || [])) {
+    if (!c || c.opened || c.id === excludeId || !c.title) continue;
+    used.add(String(c.title).trim().toLowerCase());
+  }
+  for (const p of (state.supplyPosts || [])) {
+    if (!p || p.id === excludeId || !p.name) continue;
+    used.add(String(p.name).trim().toLowerCase());
+  }
+  return used;
+}
+
+function buildUniqueComboName(parts, usedSet, isPost = false) {
+  const { prefixes, cores, suffixes } = parts;
+  const maxTries = prefixes.length * cores.length * suffixes.length * 2;
+  for (let i = 0; i < maxTries; i++) {
+    const p = prefixes[Math.floor(Math.random() * prefixes.length)];
+    const c = cores[Math.floor(Math.random() * cores.length)];
+    const s = suffixes[Math.floor(Math.random() * suffixes.length)];
+    const candidate = isPost
+      ? `${p} ${c} ${s}`.replace(/\s+/g, " ").trim()
+      : `${c} ${p} ${s}`.replace(/\s+/g, " ").trim();
+    const key = candidate.toLowerCase();
+    if (!usedSet.has(key)) {
+      usedSet.add(key);
+      return candidate;
+    }
+  }
+  const base = isPost
+    ? `${prefixes[0]} ${cores[0]} ${suffixes[0]}`
+    : `${cores[0]} ${prefixes[0]} ${suffixes[0]}`;
+  let idx = 2;
+  while (usedSet.has(`${base} #${idx}`.toLowerCase())) idx++;
+  const finalName = `${base} #${idx}`;
+  usedSet.add(finalName.toLowerCase());
+  return finalName;
+}
+
+export function generateUniqueChestName(chestId = null) {
+  return buildUniqueComboName(CHEST_NAME_PARTS, collectActiveNodeNameSet(chestId), false);
+}
+
+export function generateUniqueSupplyPostName(postId = null) {
+  return buildUniqueComboName(POST_NAME_PARTS, collectActiveNodeNameSet(postId), true);
+}
+
+// --- VENTA DE TERRITORIOS (50% DE LO INVERTIDO) ---
+export function getTerritorySellValue(terr) {
+  if (!terr) return 0;
+  const lvl = Math.max(1, Number(terr.level || 1));
+  const baseConquest = getTerritoryConquestCost(0);
+  const upgradesSpent = ((lvl * (lvl - 1)) / 2) * 140;
+  const extraInvested = Math.max(0, Number(terr.pendingInvestment || 0));
+  const totalInvested = Math.max(
+    baseConquest,
+    Number(terr.totalInvested || 0) || (baseConquest + upgradesSpent + extraInvested)
+  );
+  return Math.max(20, Math.round(totalInvested * 0.5));
+}
+
+export function sellTerritory(terrId) {
+  if (!terrId || !Array.isArray(state.territories)) return 0;
+  const idx = state.territories.findIndex(t => t.id === terrId);
+  if (idx === -1) return 0;
+  const terr = state.territories[idx];
+  const refund = getTerritorySellValue(terr);
+  state.territories.splice(idx, 1);
+  if (activeManagedTerritoryId === terrId) {
+    activeManagedTerritoryId = null;
+  }
+  state.berries = (Number(state.berries) || 0) + refund;
+  saveProgress();
+  renderTerritories();
+  updateHud();
+  return refund;
+}
+
+export function confirmAndSellTerritory(terrId, onAfterSell = null) {
+  const terr = (state.territories || []).find(t => t.id === terrId);
+  if (!terr) {
+    showToast("Territorio no encontrado");
+    return false;
+  }
+  const refund = getTerritorySellValue(terr);
+  const label = getTerritoryDisplayName(terr);
+  const ok = window.confirm(
+    `¿Vender "${label}" por ${refund} Berries (50% de lo invertido)? Perderás la propiedad de este territorio.`
+  );
+  if (!ok) return false;
+
+  const earned = sellTerritory(terrId);
+  playFeedback("open");
+  showToast(`🏴‍☠️ "${label}" vendido por +${earned} Berries (50% reembolso)`);
+
+  isClosingSheetInternally = true;
+  try {
+    closeSheet();
+  } finally {
+    isClosingSheetInternally = false;
+  }
+
+  onRenderInventorySheet();
+  if (typeof onAfterSell === "function") onAfterSell(earned);
+  return true;
+}
+window.sellTerritory = sellTerritory;
+window.confirmAndSellTerritory = confirmAndSellTerritory;
+
+// --- RONDAS PROGRESIVAS ---
+export function getEffectiveEncounterRounds(chest) {
+  if (!chest) return 1;
+  const baseRounds = Number(chest.rounds || chest.rarity?.rounds || 1) || 1;
+  if (chest.isBusterCall || chest.isAdmiral) return Math.max(3, baseRounds);
+  if (chest.isAmbush) return Math.max(2, baseRounds);
+  if (chest.rarity?.kind === "enemy") return Math.max(2, baseRounds);
+  if (chest.rarity?.id === "cursed") return Math.max(3, baseRounds);
+  if (chest.rarity?.id === "gold") return Math.max(2, baseRounds);
+  return Math.max(1, baseRounds);
+}
+
+// --- INTRODUCCIÓN ÉPICA ANTES DEL MINIJUEGO ---
+function clearEpicIntroTimer() {
+  if (activeIntroTimer) {
+    clearTimeout(activeIntroTimer);
+    activeIntroTimer = null;
+  }
+}
+
+function shouldShowEpicIntro(chest) {
+  if (!chest) return false;
+  if (chest.isBusterCall || chest.isAdmiral || chest.isAmbush) return true;
+  if (chest.rarity?.kind === "enemy") return true;
+  if (chest.rarity?.id === "gold" || chest.rarity?.id === "cursed") return true;
+  return false;
+}
+
+function showEpicEncounterIntro(chest, onProceed) {
+  clearEpicIntroTimer();
+  const rounds = getEffectiveEncounterRounds(chest);
+  const kind = chest.isBusterCall ? "buster_call" : (chest.isAmbush ? "ambush" : (chest.rarity?.kind === "enemy" ? "enemy" : (chest.rarity?.id || "chest")));
+  const riskLabel =
+    chest.isBusterCall || chest.isAdmiral ? "🚨 Buster Call · Amenaza Máxima" :
+    chest.rarity?.id === "cursed" ? "☠️ Cofre Maldito · Riesgo Alto" :
+    chest.rarity?.id === "gold" ? "👑 Cofre de Oro · Botín Valioso" :
+    chest.isAmbush ? "⚠️ Emboscada · Sorpresa Hostil" :
+    "⚔️ Combate · Enfrentamiento";
+
+  const lootHint = chest.rarity?.kind === "enemy"
+    ? "Berries, Recompensa Wanted, Fruta o Reliquia"
+    : "Berries, Sake/Imán, posibilidad de Fruta o Reliquia";
+
+  let started = false;
+  const launchNow = () => {
+    if (started) return;
+    started = true;
+    clearEpicIntroTimer();
+    onProceed();
+  };
+
+  playFeedback(chest.rarity?.kind === "enemy" || chest.isAmbush ? "trap" : "ping");
+
+  openSheet(`
+    <div class="epic-intro-card epic-rarity-${escapeHtml(kind)}">
+      <div class="epic-intro-kicker">${escapeHtml(riskLabel)}</div>
+      <h2 class="epic-intro-title">${escapeHtml(chest.rarity?.emoji || "⚔️")} ${escapeHtml(chest.title)}</h2>
+      <p class="epic-intro-sub">${escapeHtml(chest.rarity?.name || "Encuentro")} · ${rounds > 1 ? `¡${rounds} rondas con dificultad en aumento!` : "¡Prepárate para el reto!"}</p>
+      <div class="epic-intro-meta">
+        <span>🔁 ${rounds} ${rounds === 1 ? "ronda" : "rondas progresivas"}</span>
+        <span>🎁 ${escapeHtml(lootHint)}</span>
+      </div>
+      <div class="epic-intro-actions">
+        <button type="button" id="epicIntroGoBtn" class="btn-gold">⚡ Entrar ya</button>
+      </div>
+    </div>
+  `);
+
+  activeIntroTimer = setTimeout(launchNow, 1350);
+  setTimeout(() => {
+    const btn = document.getElementById("epicIntroGoBtn");
+    if (btn) btn.addEventListener("click", launchNow, { once: true });
+  }, 0);
+}
+
+// --- ANIMACIÓN SÚPER ÉPICA AL SACAR FRUTA DEL DIABLO O RELIQUIA ---
+export function showEpicDropCelebration(dropInfo, onDone = null) {
+  if (!dropInfo) {
+    if (typeof onDone === "function") onDone();
+    return;
+  }
+
+  const badgeText =
+    dropInfo.kind === "relic"
+      ? "🏺 RELIQUIA ENCONTRADA"
+      : dropInfo.isAwakening
+        ? "⚡ DESPERTAR DE FRUTA DEL DIABLO"
+        : "🍎 ¡FRUTA DEL DIABLO!";
+
+  const rarityClass = dropInfo.isAwakening || dropInfo.kind === "relic" ? "mythical" : "gold";
+
+  let closed = false;
+  const finish = () => {
+    if (closed) return;
+    closed = true;
+    isClosingSheetInternally = true;
+    try {
+      closeSheet();
+    } finally {
+      isClosingSheetInternally = false;
+    }
+    if (typeof onDone === "function") onDone();
+  };
+
+  playFeedback("open");
+  openSheet(`
+    <div class="epic-drop-overlay epic-rarity-${rarityClass}">
+      <div class="epic-drop-rays"></div>
+      <div class="epic-drop-badge">${escapeHtml(badgeText)}</div>
+      <div class="epic-drop-icon">${escapeHtml(dropInfo.emoji || (dropInfo.kind === "relic" ? "🏺" : "🍎"))}</div>
+      <h2 class="epic-drop-name">${escapeHtml(dropInfo.name || "Hallazgo Legendario")}</h2>
+      <p class="epic-drop-rarity">RAREZA: ${escapeHtml(String(dropInfo.rarityLabel || "ESPECIAL").toUpperCase())}</p>
+      ${dropInfo.effectText ? `<p class="epic-drop-effect">${escapeHtml(dropInfo.effectText)}</p>` : ""}
+      <button type="button" id="epicDropClaimBtn" class="btn-gold">✨ ¡Al inventario!</button>
+    </div>
+  `);
+
+  setTimeout(() => {
+    const btn = document.getElementById("epicDropClaimBtn");
+    if (btn) btn.addEventListener("click", finish, { once: true });
+  }, 0);
+}
+
 export function getDiceRemainingMs(nowTs = Date.now()) {
   const lastRoll = Number(state.lastDiceRollAt || 0);
   if (!Number.isFinite(lastRoll) || lastRoll <= 0) return 0;
@@ -152,6 +399,8 @@ export function clearPokestopTimer() {
 export function cancelMinigame(skipCloseSheet = false, notifyCancel = true) {
   clearActiveMinigame();
   clearPokestopTimer();
+  clearEpicIntroTimer();
+  pendingEpicCelebration = null;
   activeManagedTerritoryId = null;
   state.allInStake = 0;
   if (!skipCloseSheet && !isClosingSheetInternally) {
@@ -441,8 +690,10 @@ export async function triggerBusterCall(nowTs = Date.now()) {
       badge: "badge-cursed",
       mult: admiral.mult * (1 + wantedLevel * 0.04),
       penalty: Math.round(admiral.penalty * (1 + wantedLevel * 0.06)),
+      rounds: 3,
       isAdmiral: true
     },
+    rounds: 3,
     opened: false,
     isBusterCall: true,
     isAdmiral: true
@@ -456,7 +707,8 @@ export async function triggerBusterCall(nowTs = Date.now()) {
       title: `🚨 Buster Call: ${enc.name}`,
       lat: pt.lat,
       lon: pt.lon,
-      rarity: { ...enc, mult: enc.mult * tierMultBoost, penalty: Math.round(enc.penalty * tierPenBoost) },
+      rarity: { ...enc, mult: enc.mult * tierMultBoost, penalty: Math.round(enc.penalty * tierPenBoost), rounds: 2 },
+      rounds: 2,
       opened: false,
       isBusterCall: true
     });
@@ -522,14 +774,14 @@ function tryCollectDevilFruit(chest) {
   const isEnemy = chest.rarity.kind === "enemy";
   const sourceKey = isEnemy ? "enemy" : chest.rarity.id;
   const eligible = DEVIL_FRUIT_CATALOG.filter(f => f.sources.includes(sourceKey));
-  if (!eligible.length) return "";
+  if (!eligible.length) return { msg: "", epic: null };
 
   const weatherObjDrop = getCurrentWeatherObj();
   const weatherBoost = weatherObjDrop.fruitDropMult || 1.0;
   const fruitBonuses = getDevilFruitBonuses(chest);
   const picked = eligible[Math.floor(Math.random() * eligible.length)];
   const roll = Math.random();
-  if (roll > Math.min(0.68, picked.chance * weatherBoost * fruitBonuses.fruitDropBoost)) return "";
+  if (roll > Math.min(0.68, picked.chance * weatherBoost * fruitBonuses.fruitDropBoost)) return { msg: "", epic: null };
 
   const existing = state.devilFruits.find(d => d.id === picked.id);
   if (!existing) {
@@ -541,7 +793,17 @@ function tryCollectDevilFruit(chest) {
       fromLabel: chest.title
     });
     if (state.devilFruits.length >= 5) unlockFunnyAchievement("fa_fruit_collector");
-    return ` · 🍎 ¡Fruta del Diablo: ${picked.emoji} ${picked.name}!`;
+    return {
+      msg: ` · 🍎 ¡Fruta del Diablo: ${picked.emoji} ${picked.name}!`,
+      epic: {
+        kind: "fruit",
+        isAwakening: false,
+        emoji: picked.emoji || "🍎",
+        name: picked.name,
+        rarityLabel: picked.rarity || "Fruta del Diablo",
+        effectText: picked.desc || picked.effect || "Nuevo poder de Fruta del Diablo añadido a tu colección."
+      }
+    };
   }
   existing.count = (existing.count || 1) + 1;
   if (existing.count >= 2 && !existing.awakened) {
@@ -551,9 +813,19 @@ function tryCollectDevilFruit(chest) {
       headline: `¡${picked.name} alcanza el Despertar!`,
       subhead: `Hallazgo obtenido en ${chest.title}.`
     });
-    return ` · ✨ ¡${picked.name} DESPERTADA!`;
+    return {
+      msg: ` · ✨ ¡${picked.name} DESPERTADA!`,
+      epic: {
+        kind: "fruit",
+        isAwakening: true,
+        emoji: picked.emoji || "⚡",
+        name: `${picked.name} (Despertar)`,
+        rarityLabel: "DESPERTAR",
+        effectText: picked.awakenedDesc || picked.desc || "¡Has desbloqueado el poder despertado de esta Fruta del Diablo!"
+      }
+    };
   }
-  return ` · 🍎 +1 ${picked.name} (x${existing.count})`;
+  return { msg: ` · 🍎 +1 ${picked.name} (x${existing.count})`, epic: null };
 }
 
 export function getSupplyRemainingMs(post) {
@@ -586,7 +858,6 @@ export async function ensureSupplyPostsAround(lat, lon) {
   } catch (_) {
     osmStops = [];
   }
-  const fallbackNames = ["Faro de Avituallamiento", "Muelle de Suministros", "Atalaya del Grand Line", "Puesto de Logística"];
   const toCreate = 4 - nearbyCount;
 
   for (let i = 0; i < toCreate; i++) {
@@ -606,9 +877,10 @@ export async function ensureSupplyPostsAround(lat, lon) {
       });
     } else {
       const pt = randomPointAround(lat, lon, 90, 340);
+      const uniquePostName = generateUniqueSupplyPostName();
       existing.unshift({
         id: `post_${now}_${i}_${Math.random().toString(36).slice(2, 5)}`,
-        name: `${fallbackNames[(existing.length + i) % fallbackNames.length]} #${existing.length + i + 1}`,
+        name: uniquePostName,
         lat: pt.lat,
         lon: pt.lon,
         stopKind: "harbor",
@@ -938,6 +1210,7 @@ export function conquerSupplyPostTerritory(postId) {
     level: 1,
     income: 30,
     pendingInvestment: 0,
+    totalInvested: cost,
     lastTributeDay: null
   });
   state.territories = state.territories.slice(0, MAX_TERRITORIES);
@@ -1019,6 +1292,7 @@ export function openTerritoryManageSheet(terrId) {
   t.radius = rad;
   const upgradeCost = lvl * 140;
   const investStake = 25;
+  const sellValue = getTerritorySellValue(t);
   const dist = (typeof state.lat === "number" && typeof state.lon === "number" && typeof t.lat === "number" && typeof t.lon === "number")
     ? Math.round(distanceMeters(state.lat, state.lon, t.lat, t.lon))
     : null;
@@ -1059,6 +1333,7 @@ export function openTerritoryManageSheet(terrId) {
       <button class="btn-secondary" ${(!inside || tributeClaimedToday) ? "disabled" : ""} onclick="collectTerritoryTribute('${safeId}')">💰 Cobrar tributo (+${estTribute})</button>
     </div>
     <div class="control-row" style="margin-top:8px;">
+      <button class="btn-danger" onclick="confirmAndSellTerritory('${safeId}')">💸 Vender (+${sellValue} 💰 · 50%)</button>
       <button class="btn-secondary" onclick="focusTerritoryMarkerOnMap('${safeId}')">🎯 Centrar en mapa</button>
       <button class="btn-secondary" onclick="closeSheet()">Cerrar</button>
     </div>
@@ -1147,6 +1422,7 @@ export function upgradeTerritory(terrId) {
     return;
   }
   state.berries -= cost;
+  t.totalInvested = (Number(t.totalInvested || getTerritoryConquestCost(0)) || getTerritoryConquestCost(0)) + cost;
   t.level = (t.level || 1) + 1;
   t.income = (t.income || 25) + 15;
   t.radius = getTerritoryRadiusForLevel(t.level);
@@ -1167,6 +1443,7 @@ export function investInTerritoryTribute(terrId) {
     return;
   }
   state.berries -= stake;
+  t.totalInvested = (Number(t.totalInvested || getTerritoryConquestCost(0)) || getTerritoryConquestCost(0)) + stake;
   const pirateAmbush = Math.random() < 0.30;
   if (pirateAmbush) {
     t.pendingInvestment = 0;
@@ -1224,21 +1501,21 @@ export function collectTerritoryTribute(terrId) {
 
 function pickEncounter(forcedId = null) {
   if (forcedId === "gold") {
-    return { kind: "chest", id: "gold", name: "Cofre de Oro", emoji: "👑", badge: "badge-gold", mult: 2.5, penalty: 85 };
+    return { kind: "chest", id: "gold", name: "Cofre de Oro", emoji: "👑", badge: "badge-gold", mult: 2.5, penalty: 85, rounds: 2 };
   }
   if (forcedId === "enemy") {
     const e = ENEMY_TEMPLATES[Math.floor(Math.random() * ENEMY_TEMPLATES.length)];
-    return { kind: "enemy", id: "enemy", name: e.name, emoji: e.emoji, badge: "badge-enemy", mult: e.mult * 0.85, penalty: e.penalty };
+    return { kind: "enemy", id: "enemy", name: e.name, emoji: e.emoji, badge: "badge-enemy", mult: e.mult * 0.85, penalty: e.penalty, rounds: 2 };
   }
   const r = Math.random();
   if (r < 0.28) {
     const e = ENEMY_TEMPLATES[Math.floor(Math.random() * ENEMY_TEMPLATES.length)];
-    return { kind: "enemy", id: "enemy", name: e.name, emoji: e.emoji, badge: "badge-enemy", mult: e.mult * 0.85, penalty: e.penalty };
+    return { kind: "enemy", id: "enemy", name: e.name, emoji: e.emoji, badge: "badge-enemy", mult: e.mult * 0.85, penalty: e.penalty, rounds: 2 };
   }
-  if (r < 0.72) return { kind: "chest", id: "wood", name: "Cofre de Madera", emoji: "📦", badge: "badge-wood", mult: 0.9, penalty: 55 };
-  if (r < 0.94) return { kind: "chest", id: "silver", name: "Cofre de Plata", emoji: "🧰", badge: "badge-silver", mult: 1.55, penalty: 75 };
-  if (r < 0.985) return { kind: "chest", id: "gold", name: "Cofre de Oro", emoji: "👑", badge: "badge-gold", mult: 2.5, penalty: 95 };
-  return { kind: "chest", id: "cursed", name: "Cofre Maldito Marina", emoji: "☠️", badge: "badge-cursed", mult: 3.3, penalty: 120 };
+  if (r < 0.72) return { kind: "chest", id: "wood", name: "Cofre de Madera", emoji: "📦", badge: "badge-wood", mult: 0.9, penalty: 55, rounds: 1 };
+  if (r < 0.94) return { kind: "chest", id: "silver", name: "Cofre de Plata", emoji: "🧰", badge: "badge-silver", mult: 1.55, penalty: 75, rounds: 1 };
+  if (r < 0.985) return { kind: "chest", id: "gold", name: "Cofre de Oro", emoji: "👑", badge: "badge-gold", mult: 2.5, penalty: 95, rounds: 2 };
+  return { kind: "chest", id: "cursed", name: "Cofre Maldito Marina", emoji: "☠️", badge: "badge-cursed", mult: 3.3, penalty: 120, rounds: 3 };
 }
 
 function maybeRollAmbush(chest) {
@@ -1252,6 +1529,7 @@ function maybeRollAmbush(chest) {
     state.lastAmbushAt = now;
     const raider = ENEMY_TEMPLATES[Math.floor(Math.random() * ENEMY_TEMPLATES.length)];
     chest.isAmbush = true;
+    chest.rounds = Math.max(2, Number(chest.rounds || 1) || 1);
     chest.ambushRaider = raider.name;
     chest.title = `⚠️ Emboscada de ${raider.name} (${chest.title})`;
     playFeedback("trap");
@@ -1270,6 +1548,7 @@ async function spawnChainNextStep(fromLat, fromLon, nextStep, totalSteps, reward
     lat: pt.lat,
     lon: pt.lon,
     rarity: enc,
+    rounds: getEffectiveEncounterRounds({ rarity: enc }),
     opened: false,
     chainMeta: {
       step: nextStep,
@@ -1418,11 +1697,6 @@ export function lowerWantedProfile() {
 
 export async function generateChests(count = 30, appendMode = false) {
   pruneExpiredSupplyPosts();
-  const names = [
-    "Arrecife Perdido", "Caleta del Vigía", "Cueva del Trueno",
-    "Islote de Sal", "Ensenada Pirata", "Roca del Capitán",
-    "Atolón Nebuloso", "Bastión Marino", "Cabo del Pose"
-  ];
   let candidates = [];
   if (state.snapToOsm) {
     try {
@@ -1460,9 +1734,8 @@ export async function generateChests(count = 30, appendMode = false) {
     }
 
     const enc = pickEncounter();
-    const label = enc.kind === "enemy"
-      ? enc.name
-      : `${names[(i + Math.floor(Math.random() * names.length)) % names.length]}`;
+    const uniqueName = generateUniqueChestName();
+    const label = enc.kind === "enemy" ? `${enc.name} · ${uniqueName}` : uniqueName;
     const isSealedChest = enc.kind !== "enemy" && Math.random() < 0.20;
     const node = {
       id: `${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1470,6 +1743,7 @@ export async function generateChests(count = 30, appendMode = false) {
       lat: pt.lat,
       lon: pt.lon,
       rarity: enc,
+      rounds: getEffectiveEncounterRounds({ rarity: enc }),
       opened: false,
       isSealed: isSealedChest
     };
@@ -1500,10 +1774,11 @@ async function spawnGoldChestNearby() {
   const enc = pickEncounter("gold");
   const chest = {
     id: `gold_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-    title: "Cofre Real Invocado",
+    title: `${generateUniqueChestName()} Real`,
     lat: pt.lat,
     lon: pt.lon,
     rarity: enc,
+    rounds: getEffectiveEncounterRounds({ rarity: enc }),
     opened: false
   };
   state.chests.unshift(chest);
@@ -1705,7 +1980,8 @@ export function finalizeEncounter(chest, won, reasonText = "") {
   const placeInfo = resolvePlaceLabel(chest.lat, chest.lon, state.customLandmarks, state.territories);
   const hasNamedPoi = placeInfo.placeName && !placeInfo.placeName.startsWith("Coordenadas ");
   const crewMsg = tryCatchCrewMember(chest);
-  const fruitMsg = tryCollectDevilFruit(chest);
+  const fruitResult = tryCollectDevilFruit(chest);
+  const fruitMsg = fruitResult.msg;
   const pointerMsg = tryUnlockPointerFromTreasure(chest);
 
   const isBusterActive = Boolean(chest.isBusterCall || (state.busterCallUntil && Date.now() < state.busterCallUntil));
@@ -1739,6 +2015,7 @@ export function finalizeEncounter(chest, won, reasonText = "") {
   checkEasterEggs("open");
 
   let extraMsg = "";
+  let relicEpic = null;
   if ((chest.rarity.id === "gold" || chest.rarity.id === "cursed") && Math.random() < 0.34) {
     if (!Array.isArray(state.relics)) state.relics = [];
     const pickDef = RELIC_CATALOG[Math.floor(Math.random() * RELIC_CATALOG.length)];
@@ -1752,6 +2029,14 @@ export function finalizeEncounter(chest, won, reasonText = "") {
         fromLabel: chest.title
       });
       extraMsg = ` · 🏺 ¡Reliquia nueva: ${pickDef.emoji} ${pickDef.name}!`;
+      relicEpic = {
+        kind: "relic",
+        isAwakening: false,
+        emoji: pickDef.emoji || "🏺",
+        name: pickDef.name,
+        rarityLabel: pickDef.rarity || "Reliquia",
+        effectText: pickDef.desc || pickDef.effect || "Reliquia añadida a tu tesoro."
+      };
     } else if (typeof existingRel === "object") {
       existingRel.count = (existingRel.count || 1) + 1;
       extraMsg = ` · 🏺 +1 ${pickDef.name} (x${existingRel.count})`;
@@ -1805,7 +2090,18 @@ export function finalizeEncounter(chest, won, reasonText = "") {
     chest.isAmbush ? "⚠️ +18%" : "",
     stakeWinBonus > 0 ? `🎲 +${stakeWinBonus}` : ""
   ].filter(Boolean).join(" · ");
-  showToast(`+${reward} Berries${tagBits ? ` (${tagBits})` : ""}${crewMsg}${fruitMsg}${pointerMsg}${flashMsg}${buggyQuip}${funnyMilestoneMsg}${extraMsg}${chainMsg}`);
+  const summaryToast = `+${reward} Berries${tagBits ? ` (${tagBits})` : ""}${crewMsg}${fruitMsg}${pointerMsg}${flashMsg}${buggyQuip}${funnyMilestoneMsg}${extraMsg}${chainMsg}`;
+
+  const celebration = fruitResult.epic || relicEpic;
+  if (celebration) {
+    pendingEpicCelebration = celebration;
+    showEpicDropCelebration(celebration, () => {
+      pendingEpicCelebration = null;
+      showToast(summaryToast);
+    });
+  } else {
+    showToast(summaryToast);
+  }
 }
 
 export function launchEncounterMinigame(chestId, stakeAmount = 0) {
@@ -1815,7 +2111,26 @@ export function launchEncounterMinigame(chestId, stakeAmount = 0) {
   state.allInStake = cleanStake;
   if (cleanStake > 0) state.allInStreakCount = (state.allInStreakCount || 0) + 1;
   else state.allInStreakCount = 0;
-  startRandomMinigame(chest, { openSheet, closeSheet, finalizeEncounter, showToast });
+
+  const effectiveRounds = getEffectiveEncounterRounds(chest);
+  const encounterForGame = {
+    ...chest,
+    rounds: effectiveRounds,
+    rarity: {
+      ...(chest.rarity || {}),
+      rounds: effectiveRounds
+    }
+  };
+
+  const runGame = () => {
+    startRandomMinigame(encounterForGame, { openSheet, closeSheet, finalizeEncounter, showToast });
+  };
+
+  if (shouldShowEpicIntro(encounterForGame)) {
+    showEpicEncounterIntro(encounterForGame, runGame);
+  } else {
+    runGame();
+  }
 }
 
 export function openChest(chestId) {
@@ -1853,13 +2168,14 @@ export function openChest(chestId) {
   const canStake50 = state.berries >= 50;
   const canStake100 = state.berries >= 100;
   const safeId = escapeJsAttr(chest.id);
+  const previewRounds = getEffectiveEncounterRounds(chest);
   if (state.berries >= 50) {
     openSheet(`
       <div class="sheet-head">
         <h3 style="margin:0;">${escapeHtml(chest.isAmbush ? "⚠️" : chest.rarity.emoji)} ${escapeHtml(chest.title)}</h3>
         <button class="close-btn" onclick="cancelMinigame()">✕</button>
       </div>
-      <p class="card-sub" style="margin-top:4px;">${escapeHtml(chest.rarity.name)}${chest.isAmbush ? " · ¡Emboscada (+18% botín / +20% riesgo)!" : ""} · ${isFirstVisitSpot ? "🆕 Zona nueva (+12% botín)" : "Zona explorada"}</p>
+      <p class="card-sub" style="margin-top:4px;">${escapeHtml(chest.rarity.name)} · ${previewRounds} ${previewRounds === 1 ? "ronda" : "rondas progresivas"}${chest.isAmbush ? " · ¡Emboscada (+18% botín / +20% riesgo)!" : ""} · ${isFirstVisitSpot ? "🆕 Zona nueva (+12% botín)" : "Zona explorada"}</p>
       <p class="card-sub">¿Quieres jugar normal o meter un reto <strong>A Todo o Nada</strong> con extra de Berries si ganas?</p>
       <div class="control-row">
         <button class="btn-gold" onclick="launchEncounterMinigame('${safeId}', 0)">Entrar normal</button>

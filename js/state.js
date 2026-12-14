@@ -661,6 +661,9 @@ export const state = {
   berries: 220,
   openedCount: 0,
   enemiesWonCount: 0,
+  goldOpenedToday: 0,
+  territoriesClaimedToday: 0,
+  postsSpunToday: 0,
   streakCount: 0,
   bestStreak: 0,
   bestSingleLoot: 0,
@@ -1153,6 +1156,9 @@ export function exportSaveData() {
     berries: state.berries,
     openedCount: state.openedCount,
     enemiesWonCount: state.enemiesWonCount,
+    goldOpenedToday: state.goldOpenedToday,
+    territoriesClaimedToday: state.territoriesClaimedToday,
+    postsSpunToday: state.postsSpunToday,
     streakCount: state.streakCount,
     bestStreak: state.bestStreak,
     bestSingleLoot: state.bestSingleLoot,
@@ -1237,6 +1243,9 @@ export function applyLoadedSave(parsed) {
   state.berries = typeof parsed.berries === "number" ? parsed.berries : 220;
   state.openedCount = typeof parsed.openedCount === "number" ? parsed.openedCount : 0;
   state.enemiesWonCount = typeof parsed.enemiesWonCount === "number" ? parsed.enemiesWonCount : 0;
+  state.goldOpenedToday = typeof parsed.goldOpenedToday === "number" ? parsed.goldOpenedToday : 0;
+  state.territoriesClaimedToday = typeof parsed.territoriesClaimedToday === "number" ? parsed.territoriesClaimedToday : 0;
+  state.postsSpunToday = typeof parsed.postsSpunToday === "number" ? parsed.postsSpunToday : 0;
   state.streakCount = typeof parsed.streakCount === "number" ? parsed.streakCount : 0;
   state.bestStreak = typeof parsed.bestStreak === "number" ? parsed.bestStreak : state.streakCount;
   state.bestSingleLoot = typeof parsed.bestSingleLoot === "number" ? parsed.bestSingleLoot : 0;
@@ -1333,6 +1342,15 @@ export function applyLoadedSave(parsed) {
   state.lastAmbushAt = typeof parsed.lastAmbushAt === "number" && parsed.lastAmbushAt > 0 ? parsed.lastAmbushAt : 0;
   state.ambushesWonCount = typeof parsed.ambushesWonCount === "number" ? parsed.ambushesWonCount : 0;
   state.secretEggsFound = Array.isArray(parsed.secretEggsFound) ? parsed.secretEggsFound : [];
+  state.lastEncounterAt = typeof parsed.lastEncounterAt === "number" ? parsed.lastEncounterAt : 0;
+  state.quickWalkStreak = typeof parsed.quickWalkStreak === "number" ? parsed.quickWalkStreak : 0;
+  state.recentExploreSpots = Array.isArray(parsed.recentExploreSpots) ? parsed.recentExploreSpots.slice(-25) : [];
+  state.funnyCounters = {
+    lateNightChests: Number(parsed.funnyCounters?.lateNightChests) || 0,
+    roundBerriesHits: Number(parsed.funnyCounters?.roundBerriesHits) || 0,
+    quickChainWins: Number(parsed.funnyCounters?.quickChainWins) || 0
+  };
+  state.funnyMilestonesClaimed = Array.isArray(parsed.funnyMilestonesClaimed) ? parsed.funnyMilestonesClaimed : [];
 
   state.lat = null;
   state.lon = null;

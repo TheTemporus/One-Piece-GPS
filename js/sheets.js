@@ -69,11 +69,13 @@ import {
   claimMission,
   claimSevenDayReward,
   collectTerritoryTribute,
+  confirmAndSellTerritory,
   equipTitleById,
   escapeHtml,
   escapeJsAttr,
   generateChests,
   getTerritoryDisplayName,
+  getTerritorySellValue,
   investInTerritoryTribute,
   forceOpenSealedChest,
   launchEncounterMinigame,
@@ -81,6 +83,7 @@ import {
   openTerritoryManageSheet,
   registerEncounterSheetHooks,
   renameTerritory,
+  sellTerritory,
   spinSupplyPost,
   startTreasureChain,
   togglePinMemory,
@@ -300,6 +303,7 @@ export function renderInventorySheet() {
         const inZone = typeof dist === "number" && dist <= rad;
         const claimed = t.lastTributeDay === today;
         const upgCost = (t.level || 1) * 140;
+        const sellValue = getTerritorySellValue(t);
         const invAmount = t.pendingInvestment || 0;
         const displayLabel = getTerritoryDisplayName(t);
         const safeId = escapeJsAttr(t.id || "");
@@ -321,6 +325,7 @@ export function renderInventorySheet() {
               <button class="btn-secondary" onclick="renameTerritory('${safeId}')">💾 Guardar</button>
               <button class="btn-secondary" ${state.berries < upgCost ? "disabled" : ""} onclick="upgradeTerritory('${safeId}')">⬆️ Mejorar (${upgCost}💰)</button>
               <button class="btn-secondary" ${state.berries < 25 ? "disabled" : ""} onclick="investInTerritoryTribute('${safeId}')">📈 Reinvertir 25💰</button>
+              <button class="btn-danger" onclick="confirmAndSellTerritory('${safeId}')">💸 Vender (+${sellValue}💰)</button>
             </div>
           </div>
         `;
@@ -493,7 +498,6 @@ export function renderShopSheet(activeCategory = "all") {
     { id: "all", label: "Todo" },
     { id: "consumable", label: "Objetos y Bufos" },
     { id: "route", label: "Ruta y Faros" },
-    { id: "upgrade", label: "Mejoras" }
   ];
   const catButtons = categories.map(c =>
     `<button class="${activeCategory === c.id ? "btn-gold" : "btn-secondary"}" onclick="renderShopSheet('${escapeJsAttr(c.id)}')">${escapeHtml(c.label)}</button>`
@@ -859,6 +863,8 @@ window.collectTerritoryTribute = collectTerritoryTribute;
 window.upgradeTerritory = upgradeTerritory;
 window.investInTerritoryTribute = investInTerritoryTribute;
 window.renameTerritory = renameTerritory;
+window.sellTerritory = sellTerritory;
+window.confirmAndSellTerritory = confirmAndSellTerritory;
 window.focusTerritoryMarkerOnMap = focusTerritoryMarkerOnMap;
 window.openTerritoryManageSheet = openTerritoryManageSheet;
 window.togglePinMemory = togglePinMemory;

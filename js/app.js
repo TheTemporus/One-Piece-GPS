@@ -71,15 +71,15 @@ function checkAndResetDailyRouteIfNeeded(nowTs = Date.now()) {
   const now = new Date(nowTs);
   const todayKey = getLocalDayKey(nowTs);
   const isEndOfDayCutoff = now.getHours() === 23 && now.getMinutes() >= 59;
-  const dayChanged = Boolean(state.dailyRouteDayKey && state.dailyRouteDayKey !== todayKey);
+  const dayChanged = Boolean(state.dailyRouteDay && state.dailyRouteDay !== todayKey);
 
-  if (!state.dailyRouteDayKey) {
-    state.dailyRouteDayKey = todayKey;
+  if (!state.dailyRouteDay) {
+    state.dailyRouteDay = todayKey;
   }
 
   if (dayChanged || (isEndOfDayCutoff && state.dailyRouteLastResetKey !== todayKey)) {
-    state.dailyRoute = [];
-    state.dailyRouteDayKey = todayKey;
+    state.dailyRoutePoints = [];
+    state.dailyRouteDay = todayKey;
     if (isEndOfDayCutoff) {
       state.dailyRouteLastResetKey = todayKey;
     }

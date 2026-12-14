@@ -382,7 +382,10 @@ export function showMapPointBuffsSheet(lat, lon) {
   if ((state.localRadarCharges || 0) > 0) activeBuffs.push(`📡 Radar Local (${state.localRadarCharges} uso restante · 95 m)`);
   if ((state.inventory.shield || 0) > 0) activeBuffs.push(`🛡️ Escudo de Tripulación (x${state.inventory.shield})`);
   if (state.lootBonusPct > 0) activeBuffs.push(`⚓ Mejora de Botín (+${state.lootBonusPct}%)`);
-  if (insideTerr) activeBuffs.push(`🏴‍☠️ Dentro de territorio: ${insideTerr.customName?.trim() || insideTerr.name} (Nv.${insideTerr.level || 1})`);
+  if (insideTerr) {
+    const terrLabel = insideTerr.customName?.trim() || insideTerr.name || "Territorio";
+    activeBuffs.push(`🏴‍☠️ Dentro de territorio: ${terrLabel} (Nv.${insideTerr.level || 1})`);
+  }
 
   openSheet(`
     <div class="sheet-head">

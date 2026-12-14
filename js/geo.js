@@ -203,16 +203,24 @@ export function loadPoiCache() {
 
 export function savePoiCache(zones) {
   try {
-    const safeZones = Array.isArray(zones) ? zones.slice(0, 25) : [];
+    const safeZones = Array.isArray(zones)
+      ? zones.slice(0, 25).map(z => ({
+          ...z,
+          pois: Array.isArray(z?.pois) ? z.pois.slice(0, 40) : []
+        }))
+      : [];
     localStorage.setItem(POI_CACHE_KEY, JSON.stringify(safeZones));
   } catch (_) {}
 }
 
 export async function ensureLandmarksCached(lat, lon) {
   const zones = loadPoiCache();
+  const now = Date.now();
   const freshZone = zones.find(
-    z => distanceMeters(lat, lon, z.lat, z.lon) < 1500 &&
-         (Date.now() - (z.cachedAt || 0)) < 7 * 24 * 60 * 60 * 1000
+    z => typeof z.lat === "number" &&
+         typeof z.lon === "number" &&
+         distanceMeters(lat, lon, z.lat, z.lon) < 1500 &&
+         (now - (z.cachedAt || 0)) < 7 * 24 * 60 * 60 * 1000
   );
   if (freshZone) return freshZone.pois || [];
 
