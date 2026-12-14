@@ -15,7 +15,6 @@ import {
   applyLoadedSave,
   exportSaveData,
   getActiveOpenRadius,
-  getActivePointerStyle,
   getDevilFruitBonuses,
   getEndgameProgress,
   getPortDiscountFactor,
@@ -47,15 +46,16 @@ import {
   getMemoryFilterMode,
   getMemoryPlaceText,
   getShowMemoryPins,
-  isPointerUnlocked,
   openRadiusCircle,
   renderChests,
   renderDailyRoute,
   renderMemories,
   renderSupplyPosts,
+  renderTavernNodes,
   renderTerritories,
   selectRadarStop,
   selectRadarTarget,
+  selectRadarTavern,
   setMemoryFilterMode,
   setShowMemoryPins,
   toggleFullscreenMode,
@@ -77,7 +77,6 @@ import {
   investInTerritoryTribute,
   forceOpenSealedChest,
   launchEncounterMinigame,
-  lowerWantedProfile,
   openSupplyPostModal,
   openTerritoryManageSheet,
   registerEncounterSheetHooks,
@@ -505,7 +504,7 @@ export function renderShopSheet(activeCategory = "all") {
     : SHOP_ITEMS.filter(s => s.category === activeCategory);
 
   const itemsHtml = filtered.map(item => {
-    const isMaxLoot = item.type === "loot_upgrade" && state.lootBonusPct >= 45;
+    const isMaxLoot = item.type === "loot_upgrade" && state.lootBonusPct >= 30;
     const discPrice = Math.max(10, Math.round(item.price * getPortDiscountFactor()));
     const hasDisc = discPrice < item.price;
     const canAfford = state.berries >= discPrice && !isMaxLoot;
@@ -543,27 +542,6 @@ export function renderConfigSheet() {
     .map(([k, v]) => `<option value="${escapeHtml(k)}" ${state.nodeFilter === k ? "selected" : ""}>${escapeHtml(v)}</option>`)
     .join("");
   const curWeather = getCurrentWeatherObj();
-
-  const pointerCardsHtml = GPS_POINTER_STYLES.map(ps => {
-    const unlocked = isPointerUnlocked(ps.id);
-    const active = state.pointerStyleId === ps.id;
-    const safeId = escapeJsAttr(ps.id);
-    return `
-      <div class="card-row" style="border-color:${active ? "rgba(251,191,36,0.85)" : "rgba(255,255,255,0.08)"};background:${active ? "rgba(251,191,36,0.12)" : "rgba(255,255,255,0.03)"};">
-        <div>
-          <div class="card-title" style="display:flex;align-items:center;gap:8px;">
-            <span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:${escapeHtml(ps.color)};color:#0b1120;font-size:13px;box-shadow:${escapeHtml(ps.glow)};border:1.5px solid ${escapeHtml(ps.ringColor || "#fff")};">${escapeHtml(ps.emoji)}</span>
-            <span>${escapeHtml(ps.name)}</span>
-            <span class="badge badge-silver">${escapeHtml(ps.rarity)}</span>
-          </div>
-          <div class="card-sub">${escapeHtml(ps.desc)}${!unlocked ? ` · Hallazgo en tesoros (${Math.round((ps.dropChance || 0.15) * 100)}% base)` : ""}</div>
-        </div>
-        ${unlocked
-          ? `<button class="${active ? "btn-secondary" : "btn-gold"}" onclick="setGpsPointerStyle('${safeId}')">${active ? "Activo" : "Usar"}</button>`
-          : `<span class="badge badge-wood">🔒 En cofres</span>`}
-      </div>
-    `;
-  }).join("");
 
   const customPoints = state.customLandmarks || [];
   const customPointsHtml = customPoints.length
@@ -664,13 +642,6 @@ export function renderConfigSheet() {
     </div>
 
     <details class="accordion-box">
-      <summary>🎯 Punteros GPS (${(state.unlockedPointerIds || ["compass_gold"]).length}/${GPS_POINTER_STYLES.length} · Activo: ${escapeHtml(getActivePointerStyle().name)})</summary>
-      <div class="accordion-body">
-        ${pointerCardsHtml}
-      </div>
-    </details>
-
-    <details class="accordion-box">
       <summary>🏛️ Hitos personalizados de zona (${customPoints.length})</summary>
       <div class="accordion-body">
         <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
@@ -688,20 +659,6 @@ export function renderConfigSheet() {
       <button class="btn-danger" onclick="resetProgress()">Reiniciar partida</button>
     </div>
   `);
-}
-
-function setGpsPointerStyle(styleId) {
-  if (!isPointerUnlocked(styleId)) {
-    showToast("🔒 Aún no has desbloqueado este puntero en tesoros");
-    return;
-  }
-  state.pointerStyleId = styleId;
-  applyPointerVisualStyle();
-  saveProgress();
-  updateHud();
-  renderConfigSheet();
-  const st = getActivePointerStyle();
-  showToast(`🎯 Puntero GPS equipado: ${st.emoji} ${st.name}`);
 }
 
 function addCustomLandmarkHere() {
@@ -859,6 +816,7 @@ function importSaveJson() {
       renderTerritories();
       renderMemories();
       renderSupplyPosts();
+      renderTavernNodes();
       renderDailyRoute();
       applyPointerVisualStyle();
       updateHud();
@@ -910,14 +868,13 @@ window.setMemoryFilterAndRefresh = setMemoryFilterAndRefresh;
 window.addCustomLandmarkHere = addCustomLandmarkHere;
 window.removeCustomLandmark = removeCustomLandmark;
 window.cycleSeaWeatherNow = cycleSeaWeatherNow;
-window.setGpsPointerStyle = setGpsPointerStyle;
 window.equipTitleById = equipTitleById;
 window.toggleFullscreenMode = toggleFullscreenMode;
 window.openSupplyPostModal = openSupplyPostModal;
 window.spinSupplyPost = spinSupplyPost;
 window.selectRadarTarget = selectRadarTarget;
 window.selectRadarStop = selectRadarStop;
+window.selectRadarTavern = selectRadarTavern;
 window.collectTreasureFromLocalRadar = collectTreasureFromLocalRadar;
 window.launchEncounterMinigame = launchEncounterMinigame;
 window.forceOpenSealedChest = forceOpenSealedChest;
-window.lowerWantedProfile = lowerWantedProfile;

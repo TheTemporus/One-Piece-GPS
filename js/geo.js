@@ -2,10 +2,27 @@ import { POI_CACHE_KEY, POI_MATCH_METERS } from "./state.js";
 
 const osmCandidatesCache = new Map();
 const shopStopCache = new Map();
+const tavernCache = new Map();
+
+const DEG_TO_RAD = Math.PI / 180;
+const RAD_TO_DEG = 180 / Math.PI;
+
+function toRad(deg) {
+  return deg * DEG_TO_RAD;
+}
+
+async function fetchWithTimeout(url, timeoutMs = 5500) {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, controller ? { signal: controller.signal } : undefined);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export function distanceMeters(lat1, lon1, lat2, lon2) {
   const R = 6371000;
-  const toRad = d => (d * Math.PI) / 180;
   const dLat = toRad(lat2 - lat1);
   const dLon = toRad(lon2 - lon1);
   const a =
@@ -15,20 +32,18 @@ export function distanceMeters(lat1, lon1, lat2, lon2) {
 }
 
 export function bearingDegrees(lat1, lon1, lat2, lon2) {
-  const toRad = d => (d * Math.PI) / 180;
-  const toDeg = r => (r * 180) / Math.PI;
   const y = Math.sin(toRad(lon2 - lon1)) * Math.cos(toRad(lat2));
   const x =
     Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
     Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lon2 - lon1));
-  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+  return ((Math.atan2(y, x) * RAD_TO_DEG) + 360) % 360;
 }
 
 export function randomPointAround(lat, lon, minM, maxM) {
   const dist = minM + Math.random() * (maxM - minM);
   const angle = Math.random() * 2 * Math.PI;
   const dLat = (dist * Math.cos(angle)) / 111320;
-  const dLon = (dist * Math.sin(angle)) / (111320 * Math.cos((lat * Math.PI) / 180));
+  const dLon = (dist * Math.sin(angle)) / (111320 * Math.cos(toRad(lat)));
   return { lat: lat + dLat, lon: lon + dLon };
 }
 
@@ -51,20 +66,24 @@ export async function fetchOsmCandidates(lat, lon, radius) {
     );
     out center 60;
   `;
-  const url = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(query);
-  const res = await fetch(url);
-  if (!res.ok) throw new Error("Overpass no disponible");
-  const data = await res.json();
-  const pts = [];
-  for (const el of data.elements || []) {
-    const cLat = el.lat ?? el.center?.lat;
-    const cLon = el.lon ?? el.center?.lon;
-    if (typeof cLat === "number" && typeof cLon === "number") {
-      pts.push({ lat: cLat, lon: cLon });
+  try {
+    const url = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(query);
+    const res = await fetchWithTimeout(url, 5500);
+    if (!res.ok) throw new Error("Overpass no disponible");
+    const data = await res.json();
+    const pts = [];
+    for (const el of data.elements || []) {
+      const cLat = el.lat ?? el.center?.lat;
+      const cLon = el.lon ?? el.center?.lon;
+      if (typeof cLat === "number" && typeof cLon === "number") {
+        pts.push({ lat: cLat, lon: cLon });
+      }
     }
+    osmCandidatesCache.set(cacheKey, { pts, at: Date.now() });
+    return pts;
+  } catch (_) {
+    return [];
   }
-  osmCandidatesCache.set(cacheKey, { pts, at: Date.now() });
-  return pts;
 }
 
 export async function fetchShopStopCandidates(lat, lon, radius = 950) {
@@ -91,7 +110,7 @@ export async function fetchShopStopCandidates(lat, lon, radius = 950) {
   `;
   try {
     const url = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(query);
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url, 5500);
     if (!res.ok) throw new Error("Overpass shops unavailable");
     const data = await res.json();
     const stops = [];
@@ -129,6 +148,49 @@ export async function fetchShopStopCandidates(lat, lon, radius = 950) {
   }
 }
 
+export async function fetchTavernCandidates(lat, lon, radius = 900) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return [];
+  }
+  const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}_${radius}`;
+  const cached = tavernCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 12 * 60 * 1000) {
+    return cached.taverns;
+  }
+
+  const query = `
+    [out:json][timeout:8];
+    (
+      node["amenity"~"pub|bar|biergarten"](around:${radius},${lat},${lon});
+      way["amenity"~"pub|bar|biergarten"](around:${radius},${lat},${lon});
+    );
+    out center 25;
+  `;
+  try {
+    const url = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(query);
+    const res = await fetchWithTimeout(url, 5000);
+    if (!res.ok) throw new Error("Overpass tavern unavailable");
+    const data = await res.json();
+    const taverns = [];
+    for (const el of data.elements || []) {
+      const tLat = el.lat ?? el.center?.lat;
+      const tLon = el.lon ?? el.center?.lon;
+      if (typeof tLat !== "number" || typeof tLon !== "number") continue;
+      const tags = el.tags || {};
+      const rawName = tags.name || tags["name:es"] || tags["name:en"] || "";
+      taverns.push({
+        name: rawName ? `Taberna · ${rawName}` : "Taberna de la Caleta",
+        lat: tLat,
+        lon: tLon
+      });
+    }
+    tavernCache.set(cacheKey, { taverns, at: Date.now() });
+    return taverns;
+  } catch (_) {
+    return [];
+  }
+}
+
 export function loadPoiCache() {
   try {
     const raw = localStorage.getItem(POI_CACHE_KEY);
@@ -141,7 +203,8 @@ export function loadPoiCache() {
 
 export function savePoiCache(zones) {
   try {
-    localStorage.setItem(POI_CACHE_KEY, JSON.stringify(zones.slice(0, 25)));
+    const safeZones = Array.isArray(zones) ? zones.slice(0, 25) : [];
+    localStorage.setItem(POI_CACHE_KEY, JSON.stringify(safeZones));
   } catch (_) {}
 }
 
@@ -169,7 +232,7 @@ export async function ensureLandmarksCached(lat, lon) {
   `;
   try {
     const url = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(query);
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url, 5500);
     if (!res.ok) throw new Error("Overpass POI error");
     const data = await res.json();
     const pois = [];

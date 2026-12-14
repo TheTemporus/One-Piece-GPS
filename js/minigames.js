@@ -682,19 +682,21 @@ const CHEST_MINIGAME_BY_RANK = {
 export function startRandomMinigame(chest, { openSheet, closeSheet, finalizeEncounter, showToast }) {
   clearActiveMinigame();
   minigameActive = true;
-  const isEnemy = chest.rarity.kind === "enemy" || Boolean(chest.isAmbush);
+  const isEnemy = chest?.rarity?.kind === "enemy" || Boolean(chest?.isAmbush);
   const pool = isEnemy
     ? ENEMY_MINIGAME_POOL
-    : (CHEST_MINIGAME_BY_RANK[chest.rarity.id] || CHEST_MINIGAME_BY_RANK.wood);
+    : (CHEST_MINIGAME_BY_RANK[chest?.rarity?.id] || CHEST_MINIGAME_BY_RANK.wood);
   const pickedKey = pool[Math.floor(Math.random() * pool.length)];
   const game = MINIGAMES[pickedKey];
 
-  const rankLabel = chest.rarity.name || "Encuentro";
-  const headerNote = chest.isAmbush
-    ? `⚠️ <strong>¡EMBOSCADA!</strong> · ${chest.title} (${rankLabel})`
+  const rankLabel = chest?.rarity?.name || "Encuentro";
+  const rankEmoji = chest?.rarity?.emoji || "📦";
+  const chestTitle = chest?.title || "Encuentro";
+  const headerNote = chest?.isAmbush
+    ? `⚠️ <strong>¡EMBOSCADA!</strong> · ${chestTitle} (${rankLabel})`
     : (isEnemy
-        ? `Enfrentamiento contra <strong>${chest.title}</strong> (${chest.rarity.emoji} · ${rankLabel})`
-        : `Abriendo <strong>${chest.title}</strong> · ${rankLabel}`);
+        ? `Enfrentamiento contra <strong>${chestTitle}</strong> (${rankEmoji} · ${rankLabel})`
+        : `Abriendo <strong>${chestTitle}</strong> · ${rankLabel}`);
 
   const cancel = () => {
     clearActiveMinigame();

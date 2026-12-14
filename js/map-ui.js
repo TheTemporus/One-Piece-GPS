@@ -8,8 +8,11 @@ import {
   getSevenDayCycleInfo,
   getTerritoryRadiusForLevel,
   getWantedTier,
+  isEndOfDayPurgeWindow,
+  isMagnetActive,
   saveProgress,
-  state
+  state,
+  syncDailyTracker
 } from "./state.js";
 import {
   bearingDegrees,
@@ -69,16 +72,19 @@ let mapLongPressFired = false;
 let lastRangeAlertKey = "";
 let showMemoryPins = true;
 let memoryFilterMode = "all";
+let classicRadarFilter = "all";
 let wobbleRafId = null;
 
 let onGetDiceRemainingMs = () => 0;
 let onGetFilteredChests = () => (state.chests || []).filter(c => !c.opened);
 let onOpenChest = () => {};
 let onOpenSupplyPostModal = () => {};
+let onOpenTavernModal = () => {};
 let onOpenTerritoryModal = () => {};
 let onFinalizeEncounter = () => {};
 let onGenerateChests = () => {};
 let onEnsureSupplyPostsAround = () => {};
+let onEnsureTavernNodesAround = () => {};
 let onCheckAutoRespawnOnMove = () => {};
 let onGetSupplyRemainingMs = () => 0;
 let onGetTerritoryDisplayName = t => (t?.customName && t.customName.trim()) ? t.customName.trim() : (t?.name || "Territorio");
@@ -88,10 +94,12 @@ export function registerMapUiHooks(hooks = {}) {
   if (typeof hooks.onGetFilteredChests === "function") onGetFilteredChests = hooks.onGetFilteredChests;
   if (typeof hooks.onOpenChest === "function") onOpenChest = hooks.onOpenChest;
   if (typeof hooks.onOpenSupplyPostModal === "function") onOpenSupplyPostModal = hooks.onOpenSupplyPostModal;
+  if (typeof hooks.onOpenTavernModal === "function") onOpenTavernModal = hooks.onOpenTavernModal;
   if (typeof hooks.onOpenTerritoryModal === "function") onOpenTerritoryModal = hooks.onOpenTerritoryModal;
   if (typeof hooks.onFinalizeEncounter === "function") onFinalizeEncounter = hooks.onFinalizeEncounter;
   if (typeof hooks.onGenerateChests === "function") onGenerateChests = hooks.onGenerateChests;
   if (typeof hooks.onEnsureSupplyPostsAround === "function") onEnsureSupplyPostsAround = hooks.onEnsureSupplyPostsAround;
+  if (typeof hooks.onEnsureTavernNodesAround === "function") onEnsureTavernNodesAround = hooks.onEnsureTavernNodesAround;
   if (typeof hooks.onCheckAutoRespawnOnMove === "function") onCheckAutoRespawnOnMove = hooks.onCheckAutoRespawnOnMove;
   if (typeof hooks.onGetSupplyRemainingMs === "function") onGetSupplyRemainingMs = hooks.onGetSupplyRemainingMs;
   if (typeof hooks.onGetTerritoryDisplayName === "function") onGetTerritoryDisplayName = hooks.onGetTerritoryDisplayName;
@@ -269,6 +277,7 @@ const dailyRouteLine = L.polyline([], {
 const territoryLayerGroup = L.layerGroup().addTo(map);
 const memoryLayerGroup = L.layerGroup().addTo(map);
 const supplyLayerGroup = L.layerGroup().addTo(map);
+const tavernLayerGroup = L.layerGroup().addTo(map);
 const chestLayerGroup = L.layerGroup().addTo(map);
 const localRadarLayerGroup = L.layerGroup().addTo(map);
 const chestMarkerMap = new Map();
@@ -388,15 +397,17 @@ export function collectTreasureFromLocalRadar(chestId) {
   onFinalizeEncounter(chest, true, "Recogido mediante Radar Local (1 uso)");
 }
 
-export function renderDailyRoute() {
+export function renderDailyRoute(nowTs = Date.now()) {
   if (!state.showDailyRoute || !state.hasRealGps) {
     dailyRouteLine.setLatLngs([]);
     return;
   }
-  const todayKey = getLocalDayKey();
-  if (state.dailyRouteDay !== todayKey) {
+  const todayKey = getLocalDayKey(nowTs);
+  if (state.dailyRouteDay !== todayKey || isEndOfDayPurgeWindow(nowTs)) {
     state.dailyRouteDay = todayKey;
     state.dailyRoutePoints = [];
+    dailyRouteLine.setLatLngs([]);
+    return;
   }
   const pts = (state.dailyRoutePoints || []).filter(p => hasValidCoords(p.lat, p.lon));
   dailyRouteLine.setLatLngs(pts.map(p => [p.lat, p.lon]));
@@ -404,7 +415,14 @@ export function renderDailyRoute() {
 
 export function recordDailyRoutePoint(lat, lon) {
   if (!state.hasRealGps || !state.gpsGraceDone || !hasValidCoords(lat, lon)) return;
-  const todayKey = getLocalDayKey();
+  const nowTs = Date.now();
+  const todayKey = getLocalDayKey(nowTs);
+  if (isEndOfDayPurgeWindow(nowTs)) {
+    state.dailyRouteDay = todayKey;
+    state.dailyRoutePoints = [];
+    renderDailyRoute(nowTs);
+    return;
+  }
   if (state.dailyRouteDay !== todayKey) {
     state.dailyRouteDay = todayKey;
     state.dailyRoutePoints = [];
@@ -412,13 +430,21 @@ export function recordDailyRoutePoint(lat, lon) {
   if (!Array.isArray(state.dailyRoutePoints)) state.dailyRoutePoints = [];
   const last = state.dailyRoutePoints[state.dailyRoutePoints.length - 1];
   if (!last || !hasValidCoords(last.lat, last.lon) || distanceMeters(last.lat, last.lon, lat, lon) >= 6) {
-    state.dailyRoutePoints.push({ lat, lon, at: Date.now() });
-    if (state.dailyRoutePoints.length > 600) {
-      state.dailyRoutePoints = state.dailyRoutePoints.slice(-600);
+    state.dailyRoutePoints.push({ lat, lon, at: nowTs });
+    if (state.dailyRoutePoints.length > 350) {
+      state.dailyRoutePoints = state.dailyRoutePoints.slice(-350);
     }
+    saveProgress();
   }
-  renderDailyRoute();
+  renderDailyRoute(nowTs);
 }
+
+export function setClassicRadarFilter(mode = "all") {
+  const allowed = ["all", "stop", "enemy", "chest", "tavern"];
+  classicRadarFilter = allowed.includes(mode) ? mode : "all";
+  openClassicRadarModal();
+}
+window.setClassicRadarFilter = setClassicRadarFilter;
 
 export function openClassicRadarModal() {
   const hasPos = canUseLivePlayerPosition();
@@ -427,9 +453,11 @@ export function openClassicRadarModal() {
     const safeLat = Number(c.lat);
     const safeLon = Number(c.lon);
     const dist = hasPos ? Math.round(distanceMeters(state.lat, state.lon, safeLat, safeLon)) : null;
+    const isEnemy = c.rarity?.kind === "enemy";
     return {
       id: c.id,
-      kind: c.rarity?.kind === "enemy" ? "Enemigo" : "Tesoro",
+      filterKey: isEnemy ? "enemy" : "chest",
+      kind: isEnemy ? "Enemigo" : "Cofre",
       glyph: c.chainMeta ? "🗺️" : (c.rarity?.emoji || "📦"),
       title: c.title,
       sub: c.rarity?.name || "Encuentro",
@@ -447,10 +475,11 @@ export function openClassicRadarModal() {
     const dist = hasPos ? Math.round(distanceMeters(state.lat, state.lon, safeLat, safeLon)) : null;
     return {
       id: p.id,
+      filterKey: "stop",
       kind: "Parada",
       glyph: p.emoji || "⚓",
       title: p.name,
-      sub: "Parada de suministros y conquista",
+      sub: "Faro de suministro y conquista",
       lat: safeLat,
       lon: safeLon,
       dist,
@@ -458,18 +487,53 @@ export function openClassicRadarModal() {
     };
   });
 
-  const all = [...openItems, ...stopItems].sort((a, b) => (a.dist ?? Number.MAX_SAFE_INTEGER) - (b.dist ?? Number.MAX_SAFE_INTEGER));
+  const tavernItems = (state.tavernNodes || []).filter(t => hasValidCoords(t.lat, t.lon)).map(t => {
+    const safeId = escapeJsAttr(t.id);
+    const safeLat = Number(t.lat);
+    const safeLon = Number(t.lon);
+    const dist = hasPos ? Math.round(distanceMeters(state.lat, state.lon, safeLat, safeLon)) : null;
+    return {
+      id: t.id,
+      filterKey: "tavern",
+      kind: "Taberna",
+      glyph: t.emoji || "🍻",
+      title: t.name,
+      sub: "Aliados temporales (2–3 h)",
+      lat: safeLat,
+      lon: safeLon,
+      dist,
+      selectAction: `selectRadarTavern('${safeId}', ${safeLat}, ${safeLon})`
+    };
+  });
+
+  const all = [...openItems, ...stopItems, ...tavernItems].sort((a, b) => (a.dist ?? Number.MAX_SAFE_INTEGER) - (b.dist ?? Number.MAX_SAFE_INTEGER));
+  const filtered = classicRadarFilter === "all" ? all : all.filter(x => x.filterKey === classicRadarFilter);
+
+  const filterChips = [
+    { key: "all", label: `Todos (${all.length})` },
+    { key: "stop", label: `⚓ Paradas (${stopItems.length})` },
+    { key: "enemy", label: `⚔️ Enemigos (${openItems.filter(x => x.filterKey === "enemy").length})` },
+    { key: "chest", label: `📦 Cofres (${openItems.filter(x => x.filterKey === "chest").length})` },
+    { key: "tavern", label: `🍻 Tabernas (${tavernItems.length})` }
+  ];
+
+  const filterBarHtml = `
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+      ${filterChips.map(fc => {
+        const active = classicRadarFilter === fc.key;
+        return `<button class="${active ? "btn-gold" : "btn-ghost"}" style="padding:5px 9px;font-size:12px;" onclick="setClassicRadarFilter('${fc.key}')">${escapeHtml(fc.label)}</button>`;
+      }).join("")}
+    </div>
+  `;
 
   openSheet(`
     <div class="sheet-head">
-      <h3 style="margin:0;">📡 Radar Clásico (${all.length})</h3>
+      <h3 style="margin:0;">📡 Radar Clásico (${filtered.length})</h3>
       <button class="close-btn" onclick="closeSheet()">✕</button>
     </div>
-    <div class="card-sub" style="margin-top:0;margin-bottom:10px;">
-      Encuentros y paradas ordenados por distancia:
-    </div>
-    ${all.length
-      ? all.map(item => `
+    ${filterBarHtml}
+    ${filtered.length
+      ? filtered.map(item => `
           <div class="card-row">
             <div>
               <div class="card-title">${escapeHtml(item.glyph)} ${escapeHtml(item.title)} <span class="badge badge-silver">${escapeHtml(item.kind)}</span></div>
@@ -478,7 +542,7 @@ export function openClassicRadarModal() {
             <button class="btn-gold" onclick="${escapeHtml(item.selectAction)}">Seleccionar</button>
           </div>
         `).join("")
-      : `<p class="card-sub">No hay objetivos ni paradas activas ahora mismo.</p>`
+      : `<p class="card-sub">No hay objetivos de este filtro activos ahora mismo.</p>`
     }
   `);
 }
@@ -496,6 +560,33 @@ export function selectRadarStop(postId, lat, lon) {
   closeSheet();
   map.setView([lat, lon], 17);
   onOpenSupplyPostModal(postId);
+}
+
+export function selectRadarTavern(tavernId, lat, lon) {
+  closeSheet();
+  map.setView([lat, lon], 17);
+  onOpenTavernModal(tavernId);
+}
+window.selectRadarTavern = selectRadarTavern;
+
+export function renderTavernNodes() {
+  tavernLayerGroup.clearLayers();
+  if (!state.hasRealGps) return;
+  for (const tav of state.tavernNodes || []) {
+    if (!hasValidCoords(tav.lat, tav.lon)) continue;
+    const icon = L.divIcon({
+      className: "",
+      html: `<div class="chest-marker" style="background:rgba(217,119,6,0.92);border-color:#fcd34d;">${escapeHtml(tav.emoji || "🍻")}</div>`,
+      iconSize: [32, 32],
+      iconAnchor: [16, 16]
+    });
+    const m = L.marker([tav.lat, tav.lon], { icon }).addTo(tavernLayerGroup);
+    m.bindTooltip(`🍻 ${escapeHtml(tav.name || "Taberna")} · Aliados 2–3 h`, { direction: "top" });
+    m.on("click", e => {
+      L.DomEvent.stopPropagation(e);
+      onOpenTavernModal(tav.id);
+    });
+  }
 }
 
 export function renderSupplyPosts() {
@@ -698,9 +789,12 @@ export function renderChests() {
 export function renderBuffs() {
   const strip = document.getElementById("buffStrip");
   if (!strip) return;
+  const now = Date.now();
   const wanted = getWantedTier();
   const shields = state.inventory?.shield || 0;
-  const magnets = (state.inventory?.magnet || 0) + (state.magnetCharges || 0);
+  const magnetStock = state.inventory?.magnet || 0;
+  const magnetRem = Math.max(0, Number(state.magnetExpiresAt || 0) - now);
+  const magnetActiveNow = isMagnetActive(now) && magnetRem > 0;
   const terrCount = (state.territories || []).length;
   const curWeather = getCurrentWeatherObj();
   const cyc = getSevenDayCycleInfo();
@@ -708,14 +802,18 @@ export function renderBuffs() {
     { text: `${curWeather.emoji} ${curWeather.name}`, cls: "weather-tag", detailKey: "weather" },
     { text: `📅 Día ${cyc.dayIndexInCycle + 1}/7 · ${state.dailyStreak}d`, cls: "gold-tag", detailKey: "cycle" },
     { text: `${wanted.emoji} ${wanted.title}`, cls: "", detailKey: "title" },
-    { text: `🧲 x${magnets}`, cls: "shield-tag", detailKey: "magnet" }
+    {
+      text: magnetActiveNow ? `🧲 ${formatRemainingMs(magnetRem)} (x${magnetStock})` : `🧲 5m (x${magnetStock})`,
+      cls: "shield-tag",
+      detailKey: "magnet"
+    }
   ];
   if (shields >= 1) chips.push({ text: `🛡️ x${shields}`, cls: "shield-tag", detailKey: "shield" });
   if (terrCount > 0) chips.push({ text: `🏴‍☠️ ${terrCount} zonas`, cls: "", detailKey: "territories" });
   if (state.activeChain) chips.push({ text: `🗺️ ${state.activeChain.step}/${state.activeChain.totalSteps}`, cls: "gold-tag", detailKey: "summary" });
   if (state.streakCount > 0) chips.push({ text: `🔥 Racha ${state.streakCount}`, cls: "", detailKey: "cycle" });
   if (state.doubleLootCharges > 0) chips.push({ text: `🍶 x2 (${state.doubleLootCharges})`, cls: "gold-tag", detailKey: "rum" });
-  if (state.frenzyCharges > 0) chips.push({ text: `🍖 +20% (${state.frenzyCharges})`, cls: "gold-tag", detailKey: "frenzy" });
+  if (state.frenzyCharges > 0) chips.push({ text: `🍖 +15% (${state.frenzyCharges})`, cls: "gold-tag", detailKey: "frenzy" });
   if ((state.localRadarCharges || 0) > 0) chips.push({ text: `📡 Radar (${state.localRadarCharges})`, cls: "shield-tag", detailKey: "local_radar" });
   if (state.lootBonusPct > 0) chips.push({ text: `⚓ +${state.lootBonusPct}%`, cls: "", detailKey: "loot_up" });
   strip.innerHTML = chips.map(c => `<span class="buff-tag ${escapeHtml(c.cls)}" data-detail-key="${escapeHtml(c.detailKey)}">${escapeHtml(c.text)}</span>`).join("");
@@ -1003,6 +1101,8 @@ export function setPosition(lat, lon, real = false, accMeters = null) {
 
   if (real && state.gpsGraceDone) {
     void onEnsureSupplyPostsAround(lat, lon);
+    void onEnsureTavernNodesAround(lat, lon);
+    renderTavernNodes();
     if (hadLivePos && moved > 0) {
       onCheckAutoRespawnOnMove(lat, lon);
     }
@@ -1061,6 +1161,8 @@ export function startGpsWatch() {
     state.gpsGraceDone = true;
     if (canUseLivePlayerPosition()) {
       void onEnsureSupplyPostsAround(state.lat, state.lon);
+      void onEnsureTavernNodesAround(state.lat, state.lon);
+      renderTavernNodes();
       if (!initialGenerated) {
         initialGenerated = true;
         void onGenerateChests(8, false);
@@ -1112,7 +1214,15 @@ export async function toggleFullscreenMode() {
 
 export function startMapUiLoops() {
   setInterval(() => {
-    syncDiceVisibility();
+    const nowTs = Date.now();
+    syncDailyTracker(nowTs);
+    if (isEndOfDayPurgeWindow(nowTs) && (state.dailyRoutePoints || []).length > 0) {
+      state.dailyRoutePoints = [];
+      saveProgress();
+    }
+    renderDailyRoute(nowTs);
+    syncDiceVisibility(nowTs);
+    renderBuffs();
   }, 1000);
 }
 

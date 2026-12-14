@@ -14,6 +14,14 @@ export const SUPPLY_POST_LIFETIME_MS = 15 * 60 * 1000;
 export const WEATHER_ROTATION_MS = 15 * 60 * 1000;
 export const DICE_COOLDOWN_MS = 5 * 60 * 1000;
 export const AMBUSH_COOLDOWN_MS = 3 * 60 * 1000;
+export const MAGNET_DURATION_MS = 5 * 60 * 1000;
+export const BUSTER_CALL_MIN_INTERVAL_MS = 10 * 60 * 1000;
+export const BUSTER_CALL_MAX_INTERVAL_MS = 15 * 60 * 1000;
+export const BUSTER_CALL_DURATION_MS = 3 * 60 * 1000;
+export const TAVERN_ALLY_MIN_DURATION_MS = 2 * 60 * 60 * 1000;
+export const TAVERN_ALLY_MAX_DURATION_MS = 3 * 60 * 60 * 1000;
+export const MAX_ACTIVE_TAVERN_ALLIES = 2;
+export const MAX_DAILY_ROUTE_POINTS = 350;
 
 export const TERRITORY_BASE_RADIUS_M = 5;
 export const TERRITORY_RADIUS_PER_LEVEL_M = 5;
@@ -32,6 +40,13 @@ export const MAP_NODE_FILTERS = {
   chests: "Solo Cofres",
   enemies: "Solo Enemigos",
   chains: "Solo Cadenas"
+};
+
+export const CHEST_RARITIES = {
+  wood: { id: "wood", name: "Cofre de Madera", emoji: "📦", color: "#d97706", baseBerries: 45, mult: 1.0, penalty: 25, kind: "chest", rounds: 1 },
+  silver: { id: "silver", name: "Cofre de Plata", emoji: "🥈", color: "#94a3b8", baseBerries: 70, mult: 1.45, penalty: 40, kind: "chest", rounds: 1 },
+  gold: { id: "gold", name: "Cofre de Oro", emoji: "👑", color: "#fbbf24", baseBerries: 95, mult: 2.5, penalty: 75, kind: "chest", rounds: 2 },
+  cursed: { id: "cursed", name: "Cofre Maldito", emoji: "💀", color: "#a855f7", baseBerries: 110, mult: 3.3, penalty: 105, kind: "chest", rounds: 3 }
 };
 
 export const SEA_WEATHER_EVENTS = [
@@ -149,6 +164,142 @@ export const CREW_DEX_POOL = [
   { id: "sunny_figure", name: "Mascarón del León Dorado", role: "Emblema", rarity: "Legendario", emoji: "🦁", perkText: "+6% botín global adicional" }
 ];
 
+export const TAVERN_ALLY_POOL = [
+  {
+    id: "ally_bepo",
+    name: "Bepo de la Taberna",
+    role: "Vigía ágil",
+    emoji: "🐻‍❄️",
+    hireCost: 140,
+    berryMult: 1.12,
+    radiusBonus: 8,
+    penaltyReducePct: 12,
+    cooldownReducePct: 0,
+    hpBonus: 20,
+    atkBonus: 6,
+    desc: "+12% Berries, +8 m alcance y -12% penalización (2–3 h)."
+  },
+  {
+    id: "ally_bartolomeo",
+    name: "Bartolomeo el Fan",
+    role: "Escudo de barrera",
+    emoji: "🟢",
+    hireCost: 185,
+    berryMult: 1.08,
+    radiusBonus: 4,
+    penaltyReducePct: 25,
+    cooldownReducePct: 5,
+    hpBonus: 35,
+    atkBonus: 10,
+    desc: "-25% penalización, +35 PV en combate RPG y +8% Berries (2–3 h)."
+  },
+  {
+    id: "ally_caribou",
+    name: "Caribou del Pantano",
+    role: "Saqueador de rutas",
+    emoji: "🐊",
+    hireCost: 165,
+    berryMult: 1.22,
+    radiusBonus: 0,
+    penaltyReducePct: 0,
+    cooldownReducePct: 10,
+    hpBonus: 15,
+    atkBonus: 12,
+    desc: "+22% Berries y -10% enfriamiento en paradas (2–3 h)."
+  },
+  {
+    id: "ally_ace_flame",
+    name: "Portgas de Taberna",
+    role: "Asalto ardiente",
+    emoji: "🔥",
+    hireCost: 230,
+    berryMult: 1.25,
+    radiusBonus: 10,
+    penaltyReducePct: 10,
+    cooldownReducePct: 10,
+    hpBonus: 25,
+    atkBonus: 18,
+    desc: "+25% Berries, +10 m alcance y +18 ATQ en combate RPG (2–3 h)."
+  },
+  {
+    id: "ally_crocus",
+    name: "Crocus del Faro",
+    role: "Veterano del Cabo",
+    emoji: "🌺",
+    hireCost: 150,
+    berryMult: 1.10,
+    radiusBonus: 12,
+    penaltyReducePct: 18,
+    cooldownReducePct: 15,
+    hpBonus: 30,
+    atkBonus: 5,
+    desc: "+12 m alcance, -18% penalización y -15% enfriamiento (2–3 h)."
+  }
+];
+
+export const ADMIRAL_TEMPLATES = [
+  {
+    id: "adm_akainu",
+    name: "Almirante Sakazuki",
+    title: "Justicia Absoluta de Magma",
+    emoji: "🌋",
+    mult: 5.8,
+    penalty: 210,
+    hp: 150,
+    atk: 28,
+    rounds: 3,
+    isAdmiral: true
+  },
+  {
+    id: "adm_kizaru",
+    name: "Almirante Borsalino",
+    title: "Destello de Luz del Buster Call",
+    emoji: "✨",
+    mult: 5.5,
+    penalty: 195,
+    hp: 135,
+    atk: 25,
+    rounds: 3,
+    isAdmiral: true
+  },
+  {
+    id: "adm_aokiji",
+    name: "Almirante Kuzan",
+    title: "Frente Helado de la Marina",
+    emoji: "❄️",
+    mult: 5.4,
+    penalty: 185,
+    hp: 140,
+    atk: 23,
+    rounds: 3,
+    isAdmiral: true
+  },
+  {
+    id: "adm_fujitora",
+    name: "Almirante Issho",
+    title: "Gravedad del Nuevo Mundo",
+    emoji: "☄️",
+    mult: 5.7,
+    penalty: 200,
+    hp: 145,
+    atk: 26,
+    rounds: 3,
+    isAdmiral: true
+  },
+  {
+    id: "adm_ryokugyu",
+    name: "Almirante Aramaki",
+    title: "Bosque de Hierro Marino",
+    emoji: "🌿",
+    mult: 5.3,
+    penalty: 180,
+    hp: 138,
+    atk: 22,
+    rounds: 3,
+    isAdmiral: true
+  }
+];
+
 export const ENDGAME_GOALS = [
   {
     id: "eg_emperador",
@@ -204,7 +355,7 @@ export const ITEM_CATALOG = {
     id: "magnet",
     name: "Imán de Tesoros",
     emoji: "🧲",
-    desc: "Aumenta +35 m el radio de alcance durante 3 encuentros.",
+    desc: "Aumenta +35 m el radio de alcance durante 5 minutos.",
     usable: true
   },
   rum: {
@@ -247,7 +398,7 @@ export const SHOP_ITEMS = [
     emoji: "🧲",
     category: "consumable",
     price: 340,
-    desc: "+35 m de alcance para cofres y enemigos (3 usos).",
+    desc: "+35 m de alcance para cofres y enemigos durante 5 minutos.",
     type: "item",
     itemId: "magnet"
   },
@@ -298,40 +449,22 @@ export const SHOP_ITEMS = [
     price: 220,
     desc: "Reinicia el ciclo de 15 min de la parada más cercana.",
     type: "reset_post"
-  },
-  {
-    id: "upgrade_loot",
-    name: "Mejora: Botín de Capitán",
-    emoji: "⚓",
-    category: "upgrade",
-    price: 980,
-    desc: "Sube +15% permanente los Berries ganados (hasta +45%).",
-    type: "loot_upgrade"
-  },
-  {
-    id: "crew_mystery_box",
-    name: "Caja Misteriosa de Tripulación",
-    emoji: "🎁",
-    category: "upgrade",
-    price: 750,
-    desc: "Busca un emblema del Compendio o da +100 Berries si ya los tienes todos.",
-    type: "crew_box"
   }
 ];
 
 export const ENEMY_TEMPLATES = [
-  { name: "Buggy el Payaso", emoji: "🤡", mult: 2.6, penalty: 90 },
-  { name: "Patrulla de la Marina", emoji: "⚓", mult: 3.1, penalty: 105 },
-  { name: "Banda de Arlong", emoji: "🦈", mult: 3.7, penalty: 130 },
-  { name: "Cazarrecompensas Baroque", emoji: "🕶️", mult: 4.1, penalty: 145 },
-  { name: "Piratas de Krieg", emoji: "🛡️", mult: 3.3, penalty: 115 },
-  { name: "Banda de Bellamy", emoji: "💫", mult: 3.6, penalty: 122 },
-  { name: "Familia Franky", emoji: "🔧", mult: 3.9, penalty: 135 },
-  { name: "Piratas de Thriller Bark", emoji: "👻", mult: 4.4, penalty: 155 },
-  { name: "Piratas de Kid", emoji: "🧲", mult: 4.6, penalty: 162 },
-  { name: "Piratas de Heart", emoji: "🩺", mult: 4.3, penalty: 150 },
-  { name: "Piratas de Kuja", emoji: "🐍", mult: 4.5, penalty: 158 },
-  { name: "Banda de Kurohige", emoji: "🌑", mult: 5.1, penalty: 180 }
+  { name: "Buggy el Payaso", emoji: "🤡", mult: 2.6, penalty: 90, hp: 65, atk: 12 },
+  { name: "Patrulla de la Marina", emoji: "⚓", mult: 3.1, penalty: 105, hp: 75, atk: 14 },
+  { name: "Banda de Arlong", emoji: "🦈", mult: 3.7, penalty: 130, hp: 90, atk: 17 },
+  { name: "Cazarrecompensas Baroque", emoji: "🕶️", mult: 4.1, penalty: 145, hp: 95, atk: 18 },
+  { name: "Piratas de Krieg", emoji: "🛡️", mult: 3.3, penalty: 115, hp: 80, atk: 15 },
+  { name: "Banda de Bellamy", emoji: "💫", mult: 3.6, penalty: 122, hp: 85, atk: 16 },
+  { name: "Familia Franky", emoji: "🔧", mult: 3.9, penalty: 135, hp: 92, atk: 17 },
+  { name: "Piratas de Thriller Bark", emoji: "👻", mult: 4.4, penalty: 155, hp: 105, atk: 20 },
+  { name: "Piratas de Kid", emoji: "🧲", mult: 4.6, penalty: 162, hp: 112, atk: 21 },
+  { name: "Piratas de Heart", emoji: "🩺", mult: 4.3, penalty: 150, hp: 100, atk: 19 },
+  { name: "Piratas de Kuja", emoji: "🐍", mult: 4.5, penalty: 158, hp: 108, atk: 20 },
+  { name: "Banda de Kurohige", emoji: "🌑", mult: 5.1, penalty: 180, hp: 125, atk: 24 }
 ];
 
 export const RELIC_CATALOG = [
@@ -456,6 +589,26 @@ export function getLocalDayKey(ts = Date.now()) {
   return `${y}-${m}-${day}`;
 }
 
+export function isEndOfDayPurgeWindow(nowTs = Date.now()) {
+  const d = new Date(nowTs);
+  return d.getHours() === 23 && d.getMinutes() >= 59;
+}
+
+export function getBusterCallIntervalMs(wantedScore = state.wantedScore) {
+  const lv = Math.max(0, Math.min(4, Math.floor((Number(wantedScore) || 0) / 5)));
+  const span = BUSTER_CALL_MAX_INTERVAL_MS - BUSTER_CALL_MIN_INTERVAL_MS;
+  const factor = Math.max(0, 1 - lv * 0.22);
+  const jitter = (Math.random() * 0.25 - 0.125) * span;
+  const raw = BUSTER_CALL_MIN_INTERVAL_MS + span * factor + jitter;
+  return Math.max(BUSTER_CALL_MIN_INTERVAL_MS, Math.min(BUSTER_CALL_MAX_INTERVAL_MS, Math.round(raw)));
+}
+
+export function scheduleNextBusterCall(nowTs = Date.now(), wantedScore = state.wantedScore) {
+  const intervalMs = getBusterCallIntervalMs(wantedScore);
+  state.nextBusterCallAt = nowTs + intervalMs;
+  return state.nextBusterCallAt;
+}
+
 export function generateDailyMissionsForDay(dayKey = getLocalDayKey()) {
   let seed = 0;
   for (let i = 0; i < dayKey.length; i++) {
@@ -515,6 +668,7 @@ export const state = {
   wantedScore: 0,
   lootBonusPct: 0,
   magnetCharges: 0,
+  magnetExpiresAt: 0,
   doubleLootCharges: 0,
   frenzyCharges: 0,
   localRadarCharges: 0,
@@ -525,6 +679,8 @@ export const state = {
   relics: [],
   collectedCrew: [],
   supplyPosts: [],
+  tavernNodes: [],
+  activeAllies: [],
   claimedEndgameIds: [],
   daysPlayed: 1,
   dailyStreak: 1,
@@ -564,8 +720,13 @@ export const state = {
   devilFruits: [],
   sakeSipCount: 0,
   allInStreakCount: 0,
+  lastBusterCallAt: 0,
+  nextBusterCallAt: 0,
   busterCallUntil: 0,
   busterCallWonCount: 0,
+  activeAdmirals: [],
+  enemyAlertTracker: {},
+  morgansNews: [],
   flashBounty: null,
   flashBountyDoneCount: 0,
   unlockedFunnyIds: [],
@@ -640,6 +801,57 @@ export function hasCrewPerk(crewId) {
   return (state.collectedCrew || []).some(c => c.id === crewId);
 }
 
+export function getActiveAllies(nowTs = Date.now()) {
+  const list = Array.isArray(state.activeAllies) ? state.activeAllies : [];
+  return list.filter(a => a && Number(a.expiresAt || 0) > nowTs);
+}
+
+export function getTavernAllyBonuses(nowTs = Date.now()) {
+  const allies = getActiveAllies(nowTs);
+  let berryMult = 1.0;
+  let radiusBonus = 0;
+  let penaltyReducePct = 0;
+  let cooldownReducePct = 0;
+  let hpBonus = 0;
+  let atkBonus = 0;
+
+  for (const a of allies) {
+    berryMult *= Number(a.berryMult) || 1.0;
+    radiusBonus += Number(a.radiusBonus) || 0;
+    penaltyReducePct += Number(a.penaltyReducePct) || 0;
+    cooldownReducePct += Number(a.cooldownReducePct) || 0;
+    hpBonus += Number(a.hpBonus) || 0;
+    atkBonus += Number(a.atkBonus) || 0;
+  }
+
+  return {
+    berryMult: Math.min(1.65, Math.round(berryMult * 100) / 100),
+    radiusBonus: Math.min(25, radiusBonus),
+    penaltyReducePct: Math.min(45, penaltyReducePct),
+    cooldownReducePct: Math.min(35, cooldownReducePct),
+    hpBonus: Math.min(90, hpBonus),
+    atkBonus: Math.min(45, atkBonus),
+    allies
+  };
+}
+
+export function publishMorgansEdition({ headline, subhead, tag = "EDICIÓN EXTRA", berries = state.berries, wanted = state.wantedScore }) {
+  if (!Array.isArray(state.morgansNews)) state.morgansNews = [];
+  const item = {
+    id: `morgans_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    createdAt: Date.now(),
+    dayKey: getLocalDayKey(),
+    tag,
+    headline: String(headline || "¡Gran noticia en los mares!"),
+    subhead: String(subhead || ""),
+    berries: Number(berries) || 0,
+    wanted: Number(wanted) || 0
+  };
+  state.morgansNews.unshift(item);
+  if (state.morgansNews.length > 35) state.morgansNews.length = 35;
+  return item;
+}
+
 export function getEndgameProgress(goal) {
   if (!goal) return 0;
   if (goal.metric === "wantedScore") return state.wantedScore || 0;
@@ -711,6 +923,10 @@ export function syncDailyTracker(nowTs = Date.now()) {
     state.goldOpenedToday = 0;
     state.territoriesClaimedToday = 0;
     state.postsSpunToday = 0;
+  }
+  if (state.dailyRouteDay !== todayKey || isEndOfDayPurgeWindow(nowTs)) {
+    state.dailyRouteDay = todayKey;
+    state.dailyRoutePoints = [];
   }
   if (!state.lastPlayDay) {
     state.lastPlayDay = todayKey;
@@ -858,13 +1074,24 @@ export function getLowerProfileCost() {
   return 110 + lv * 55;
 }
 
-export function getActiveOpenRadius(territoryBonus = 0) {
-  const magnetBonus = state.magnetCharges > 0 ? 35 : 0;
+export function isMagnetActive(nowTs = Date.now()) {
+  if (Number(state.magnetExpiresAt || 0) > nowTs) return true;
+  if (Number(state.magnetCharges || 0) > 0) {
+    state.magnetExpiresAt = nowTs + MAGNET_DURATION_MS;
+    state.magnetCharges = 0;
+    return true;
+  }
+  return false;
+}
+
+export function getActiveOpenRadius(territoryBonus = 0, nowTs = Date.now()) {
+  const magnetBonus = isMagnetActive(nowTs) ? 35 : 0;
   const namiBonus = hasCrewPerk("nami_log") ? 4 : 0;
   const relicBonus = getRelicBonuses().radiusBonus || 0;
+  const allyBonus = getTavernAllyBonuses(nowTs).radiusBonus || 0;
   const weatherObj = SEA_WEATHER_EVENTS.find(w => w.id === state.weatherId) || SEA_WEATHER_EVENTS[0];
   const weatherBonus = weatherObj.bonusRadius || 0;
-  return Math.max(20, BASE_RADIUS_METERS + magnetBonus + namiBonus + relicBonus + weatherBonus + territoryBonus);
+  return Math.max(20, BASE_RADIUS_METERS + magnetBonus + namiBonus + relicBonus + allyBonus + weatherBonus + territoryBonus);
 }
 
 export function pruneExpiredSupplyPostsList(posts, nowTs = Date.now()) {
@@ -915,7 +1142,11 @@ export function pruneMemoriesSmart(list) {
 
 export function exportSaveData() {
   syncDailyTracker();
-  const activePosts = pruneSupplyPostsList(state.supplyPosts, Date.now());
+  const nowTs = Date.now();
+  const activePosts = pruneSupplyPostsList(state.supplyPosts, nowTs);
+  const persistedRoute = state.dailyRouteDay === getLocalDayKey(nowTs) && !isEndOfDayPurgeWindow(nowTs) && Array.isArray(state.dailyRoutePoints)
+    ? state.dailyRoutePoints.slice(-MAX_DAILY_ROUTE_POINTS)
+    : [];
   return {
     version: 14,
     exportedAt: new Date().toISOString(),
@@ -928,6 +1159,7 @@ export function exportSaveData() {
     wantedScore: state.wantedScore,
     lootBonusPct: state.lootBonusPct,
     magnetCharges: state.magnetCharges,
+    magnetExpiresAt: state.magnetExpiresAt,
     doubleLootCharges: state.doubleLootCharges,
     frenzyCharges: state.frenzyCharges,
     localRadarCharges: state.localRadarCharges,
@@ -936,6 +1168,8 @@ export function exportSaveData() {
     relics: state.relics,
     collectedCrew: state.collectedCrew,
     supplyPosts: activePosts,
+    tavernNodes: Array.isArray(state.tavernNodes) ? state.tavernNodes.slice(0, 12) : [],
+    activeAllies: getActiveAllies(nowTs),
     claimedEndgameIds: state.claimedEndgameIds,
     daysPlayed: state.daysPlayed,
     dailyStreak: state.dailyStreak,
@@ -950,7 +1184,7 @@ export function exportSaveData() {
       radius: getTerritoryRadiusForLevel(t?.level || 1)
     })),
     openedRecord: pruneMemoriesSmart(state.openedRecord),
-    dailyRoutePoints: [],
+    dailyRoutePoints: persistedRoute,
     dailyRouteDay: state.dailyRouteDay,
     showDailyRoute: state.showDailyRoute,
     chainsCompleted: state.chainsCompleted,
@@ -973,8 +1207,11 @@ export function exportSaveData() {
     devilFruits: state.devilFruits,
     sakeSipCount: state.sakeSipCount,
     allInStreakCount: state.allInStreakCount,
+    lastBusterCallAt: state.lastBusterCallAt,
+    nextBusterCallAt: state.nextBusterCallAt,
     busterCallUntil: state.busterCallUntil,
     busterCallWonCount: state.busterCallWonCount,
+    morgansNews: Array.isArray(state.morgansNews) ? state.morgansNews.slice(0, 35) : [],
     flashBounty: state.flashBounty,
     flashBountyDoneCount: state.flashBountyDoneCount,
     unlockedFunnyIds: state.unlockedFunnyIds,
@@ -996,6 +1233,7 @@ export function exportSaveData() {
 
 export function applyLoadedSave(parsed) {
   if (!parsed || typeof parsed !== "object") return false;
+  const nowTs = Date.now();
   state.berries = typeof parsed.berries === "number" ? parsed.berries : 220;
   state.openedCount = typeof parsed.openedCount === "number" ? parsed.openedCount : 0;
   state.enemiesWonCount = typeof parsed.enemiesWonCount === "number" ? parsed.enemiesWonCount : 0;
@@ -1004,10 +1242,15 @@ export function applyLoadedSave(parsed) {
   state.bestSingleLoot = typeof parsed.bestSingleLoot === "number" ? parsed.bestSingleLoot : 0;
   state.wantedScore = typeof parsed.wantedScore === "number" ? parsed.wantedScore : 0;
   state.lootBonusPct = typeof parsed.lootBonusPct === "number" ? parsed.lootBonusPct : 0;
+  state.magnetExpiresAt = typeof parsed.magnetExpiresAt === "number" ? parsed.magnetExpiresAt : 0;
   state.magnetCharges = typeof parsed.magnetCharges === "number" ? parsed.magnetCharges : 0;
+  if (state.magnetCharges > 0 && state.magnetExpiresAt <= nowTs) {
+    state.magnetExpiresAt = nowTs + MAGNET_DURATION_MS;
+    state.magnetCharges = 0;
+  }
   state.doubleLootCharges = typeof parsed.doubleLootCharges === "number" ? parsed.doubleLootCharges : 0;
   state.frenzyCharges = typeof parsed.frenzyCharges === "number" ? parsed.frenzyCharges : 0;
-  const legacyRadarActive = typeof parsed.localRadarActiveUntil === "number" && Date.now() < parsed.localRadarActiveUntil ? 1 : 0;
+  const legacyRadarActive = typeof parsed.localRadarActiveUntil === "number" && nowTs < parsed.localRadarActiveUntil ? 1 : 0;
   state.localRadarCharges = typeof parsed.localRadarCharges === "number"
     ? Math.max(0, Math.round(parsed.localRadarCharges))
     : legacyRadarActive;
@@ -1021,13 +1264,17 @@ export function applyLoadedSave(parsed) {
   };
   state.relics = Array.isArray(parsed.relics) ? parsed.relics : [];
   state.collectedCrew = Array.isArray(parsed.collectedCrew) ? parsed.collectedCrew : [];
-  state.supplyPosts = pruneSupplyPostsList(parsed.supplyPosts, Date.now());
+  state.supplyPosts = pruneSupplyPostsList(parsed.supplyPosts, nowTs);
+  state.tavernNodes = Array.isArray(parsed.tavernNodes) ? parsed.tavernNodes.slice(0, 12) : [];
+  state.activeAllies = Array.isArray(parsed.activeAllies)
+    ? parsed.activeAllies.filter(a => a && Number(a.expiresAt || 0) > nowTs)
+    : [];
   state.claimedEndgameIds = Array.isArray(parsed.claimedEndgameIds) ? parsed.claimedEndgameIds : [];
   state.daysPlayed = typeof parsed.daysPlayed === "number" ? Math.max(1, parsed.daysPlayed) : 1;
   state.dailyStreak = typeof parsed.dailyStreak === "number" ? Math.max(1, parsed.dailyStreak) : 1;
-  state.lastPlayDay = typeof parsed.lastPlayDay === "string" ? parsed.lastPlayDay : getLocalDayKey();
-  state.missionsDayKey = typeof parsed.missionsDayKey === "string" ? parsed.missionsDayKey : getLocalDayKey();
-  state.sevenDayCycleStart = typeof parsed.sevenDayCycleStart === "string" ? parsed.sevenDayCycleStart : getLocalDayKey();
+  state.lastPlayDay = typeof parsed.lastPlayDay === "string" ? parsed.lastPlayDay : getLocalDayKey(nowTs);
+  state.missionsDayKey = typeof parsed.missionsDayKey === "string" ? parsed.missionsDayKey : getLocalDayKey(nowTs);
+  state.sevenDayCycleStart = typeof parsed.sevenDayCycleStart === "string" ? parsed.sevenDayCycleStart : getLocalDayKey(nowTs);
   state.sevenDayClaimedKeys = Array.isArray(parsed.sevenDayClaimedKeys) ? parsed.sevenDayClaimedKeys : [];
   state.dailyBonusClaimedDay = typeof parsed.dailyBonusClaimedDay === "string" ? parsed.dailyBonusClaimedDay : null;
   state.missions = Array.isArray(parsed.missions) && parsed.missions.length
@@ -1041,8 +1288,10 @@ export function applyLoadedSave(parsed) {
     : [];
   const rawRecord = Array.isArray(parsed.openedRecord) ? parsed.openedRecord : [];
   state.openedRecord = pruneMemoriesSmart(rawRecord);
-  state.dailyRouteDay = typeof parsed.dailyRouteDay === "string" ? parsed.dailyRouteDay : getLocalDayKey();
-  state.dailyRoutePoints = [];
+  state.dailyRouteDay = typeof parsed.dailyRouteDay === "string" ? parsed.dailyRouteDay : getLocalDayKey(nowTs);
+  state.dailyRoutePoints = state.dailyRouteDay === getLocalDayKey(nowTs) && !isEndOfDayPurgeWindow(nowTs) && Array.isArray(parsed.dailyRoutePoints)
+    ? parsed.dailyRoutePoints.slice(-MAX_DAILY_ROUTE_POINTS)
+    : [];
   state.showDailyRoute = typeof parsed.showDailyRoute === "boolean" ? parsed.showDailyRoute : true;
   state.chainsCompleted = typeof parsed.chainsCompleted === "number" ? parsed.chainsCompleted : 0;
   state.lastTreasureChainDay = typeof parsed.lastTreasureChainDay === "string" ? parsed.lastTreasureChainDay : null;
@@ -1053,7 +1302,7 @@ export function applyLoadedSave(parsed) {
   state.followCamera = typeof parsed.followCamera === "boolean" ? parsed.followCamera : false;
   state.autoRespawn = typeof parsed.autoRespawn === "boolean" ? parsed.autoRespawn : true;
   state.autoWeather = typeof parsed.autoWeather === "boolean" ? parsed.autoWeather : true;
-  state.lastWeatherChangeAt = typeof parsed.lastWeatherChangeAt === "number" ? parsed.lastWeatherChangeAt : Date.now();
+  state.lastWeatherChangeAt = typeof parsed.lastWeatherChangeAt === "number" ? parsed.lastWeatherChangeAt : nowTs;
   state.soundFeedback = typeof parsed.soundFeedback === "boolean" ? parsed.soundFeedback : true;
   state.maxPoorAccuracyMeters = typeof parsed.maxPoorAccuracyMeters === "number" ? parsed.maxPoorAccuracyMeters : 75;
   state.radiusMeters = typeof parsed.radiusMeters === "number" ? parsed.radiusMeters : 650;
@@ -1064,8 +1313,13 @@ export function applyLoadedSave(parsed) {
   state.devilFruits = Array.isArray(parsed.devilFruits) ? parsed.devilFruits.slice(0, 40) : [];
   state.sakeSipCount = typeof parsed.sakeSipCount === "number" ? parsed.sakeSipCount : 0;
   state.allInStreakCount = typeof parsed.allInStreakCount === "number" ? parsed.allInStreakCount : 0;
+  state.lastBusterCallAt = typeof parsed.lastBusterCallAt === "number" ? parsed.lastBusterCallAt : 0;
+  state.nextBusterCallAt = typeof parsed.nextBusterCallAt === "number" ? parsed.nextBusterCallAt : 0;
   state.busterCallUntil = typeof parsed.busterCallUntil === "number" ? parsed.busterCallUntil : 0;
   state.busterCallWonCount = typeof parsed.busterCallWonCount === "number" ? parsed.busterCallWonCount : 0;
+  state.activeAdmirals = [];
+  state.enemyAlertTracker = {};
+  state.morgansNews = Array.isArray(parsed.morgansNews) ? parsed.morgansNews.slice(0, 35) : [];
   state.flashBounty = parsed.flashBounty && typeof parsed.flashBounty === "object" ? parsed.flashBounty : null;
   state.flashBountyDoneCount = typeof parsed.flashBountyDoneCount === "number" ? parsed.flashBountyDoneCount : 0;
   state.unlockedFunnyIds = Array.isArray(parsed.unlockedFunnyIds) ? parsed.unlockedFunnyIds : [];
@@ -1083,11 +1337,11 @@ export function applyLoadedSave(parsed) {
   state.lat = null;
   state.lon = null;
   state.hasRealGps = false;
-  state.gpsStartedAt = Date.now();
+  state.gpsStartedAt = nowTs;
   state.gpsGraceDone = false;
 
-  rotateSeaWeatherIfNeeded(Date.now(), false);
-  syncDailyTracker(Date.now());
+  rotateSeaWeatherIfNeeded(nowTs, false);
+  syncDailyTracker(nowTs);
   return true;
 }
 

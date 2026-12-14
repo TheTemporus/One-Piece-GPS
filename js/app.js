@@ -1,6 +1,7 @@
 import {
   AUTO_SPAWN_INTERVAL_MS,
   LOGPOSE_MODES,
+  getLocalDayKey,
   loadSave,
   rotateSeaWeatherIfNeeded,
   saveProgress,
@@ -27,6 +28,7 @@ import {
   renderDailyRoute,
   renderMemories,
   renderSupplyPosts,
+  renderTavernNodes,
   renderTerritories,
   startGpsWatch,
   startMapUiLoops,
@@ -37,10 +39,14 @@ import {
 import {
   cancelMinigame,
   ensureSupplyPostsAround,
+  ensureTavernNodesAround,
   generateChests,
   getDiceRemainingMs,
   pruneExpiredSupplyPosts,
-  stepEnemiesPatrol
+  pruneExpiredTavernNodes,
+  stepEnemiesPatrol,
+  stepEnemyProximityAttacks,
+  syncBusterCallSchedule
 } from "./encounters.js";
 import { isMinigameActive } from "./minigames.js";
 import {
@@ -55,10 +61,35 @@ window.cancelMinigame = cancelMinigame;
 window.closeSheet = closeSheet;
 
 const ENEMY_PATROL_INTERVAL_MS = 4500;
+const PROXIMITY_CHECK_INTERVAL_MS = 1500;
 let compassTapCount = 0;
 
 function hasCoords(lat, lon) {
   return typeof lat === "number" && typeof lon === "number" && !Number.isNaN(lat) && !Number.isNaN(lon);
+}
+
+function checkAndResetDailyRouteIfNeeded(nowTs = Date.now()) {
+  const now = new Date(nowTs);
+  const todayKey = getLocalDayKey(nowTs);
+  const isEndOfDayCutoff = now.getHours() === 23 && now.getMinutes() >= 59;
+  const dayChanged = Boolean(state.dailyRouteDayKey && state.dailyRouteDayKey !== todayKey);
+
+  if (!state.dailyRouteDayKey) {
+    state.dailyRouteDayKey = todayKey;
+  }
+
+  if (dayChanged || (isEndOfDayCutoff && state.dailyRouteLastResetKey !== todayKey)) {
+    state.dailyRoute = [];
+    state.dailyRouteDayKey = todayKey;
+    if (isEndOfDayCutoff) {
+      state.dailyRouteLastResetKey = todayKey;
+    }
+    saveProgress();
+    renderDailyRoute();
+    if (dayChanged) {
+      showToast("🗺️ Nuevo día: recorrido diario reiniciado a cero");
+    }
+  }
 }
 
 function setActiveTab(tab) {
@@ -89,7 +120,8 @@ document.addEventListener("pointerdown", () => {
 }, { passive: true });
 
 document.getElementById("modalBackdrop")?.addEventListener("click", e => {
-  if (e.target === document.getElementById("modalBackdrop")) {
+  const backdrop = document.getElementById("modalBackdrop");
+  if (backdrop && e.target === backdrop) {
     cancelMinigame(false, isMinigameActive());
   }
 });
@@ -148,7 +180,10 @@ document.getElementById("logposeBar")?.addEventListener("click", () => {
 });
 
 setInterval(() => {
-  const weatherChanged = rotateSeaWeatherIfNeeded(Date.now(), false);
+  const nowTs = Date.now();
+  checkAndResetDailyRouteIfNeeded(nowTs);
+
+  const weatherChanged = rotateSeaWeatherIfNeeded(nowTs, false);
   if (weatherChanged) {
     saveProgress();
     updateHud();
@@ -157,14 +192,23 @@ setInterval(() => {
     showToast(`🌦️ Cambio de clima (15 min): ${wObj.emoji} ${wObj.name}`);
   }
 
-  const prunedPosts = pruneExpiredSupplyPosts();
+  const prunedPosts = pruneExpiredSupplyPosts(nowTs);
+  const prunedTaverns = pruneExpiredTavernNodes(nowTs);
   if (prunedPosts > 0) {
     renderSupplyPosts();
+  }
+  if (prunedTaverns > 0) {
+    renderTavernNodes();
+  }
+  if (prunedPosts > 0 || prunedTaverns > 0) {
     saveProgress();
   }
 
   if (state.hasRealGps && state.gpsGraceDone && hasCoords(state.lat, state.lon)) {
+    syncBusterCallSchedule(nowTs);
     void ensureSupplyPostsAround(state.lat, state.lon);
+    void ensureTavernNodesAround(state.lat, state.lon);
+    renderTavernNodes();
     if (state.autoRespawn) {
       const activeOpen = (state.chests || []).filter(c => !c.opened).length;
       if (activeOpen < 15) {
@@ -178,10 +222,18 @@ setInterval(() => {
   void stepEnemiesPatrol();
 }, ENEMY_PATROL_INTERVAL_MS);
 
+setInterval(() => {
+  if (state.hasRealGps && state.gpsGraceDone && hasCoords(state.lat, state.lon) && !isMinigameActive()) {
+    void stepEnemyProximityAttacks(Date.now());
+  }
+}, PROXIMITY_CHECK_INTERVAL_MS);
+
 startMapUiLoops();
 loadSave();
+checkAndResetDailyRouteIfNeeded(Date.now());
 applyPointerVisualStyle();
 renderTerritories();
+renderTavernNodes();
 renderMemories();
 renderDailyRoute();
 updateHud();

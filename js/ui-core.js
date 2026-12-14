@@ -3,15 +3,16 @@ import {
   GPS_POINTER_STYLES,
   SEA_WEATHER_EVENTS,
   WANTED_TIERS,
+  formatMagnetRemainingMs,
   getActiveOpenRadius,
   getDevilFruitBonuses,
   getEquippedTitleObj,
   getLocalDayKey,
-  getLowerProfileCost,
   getRelicBonuses,
   getSevenDayCycleInfo,
   getTerritoryRadiusForLevel,
   getWantedTier,
+  isMagnetActive,
   saveProgress,
   state
 } from "./state.js";
@@ -259,7 +260,13 @@ export function getBuffDetailText(detailKey) {
     return `🏅 Título equipado: "${titleObj.title}" (+${titleObj.lootPct || 0}% botín) · ${wanted.emoji} ${wanted.title} (x${wanted.lootMult} botín)`;
   }
   if (detailKey === "magnet") {
-    return `🧲 Imán: ${state.inventory.magnet || 0} en mochila + ${state.magnetCharges || 0} cargas activas (+35 m alcance)`;
+    const now = Date.now();
+    const active = isMagnetActive(now);
+    const stock = state.inventory?.magnet || 0;
+    const remTxt = active
+      ? ` · activo (${formatMagnetRemainingMs(state.magnetExpiresAt, now)} restantes)`
+      : " · inactivo (dura 5 min al activarlo)";
+    return `🧲 Imán: ${stock} en inventario${remTxt} (+35 m alcance durante 5 minutos)`;
   }
   if (detailKey === "shield") {
     return `🛡️ Escudo de Tripulación (x${state.inventory.shield || 0}): anula derrota y conserva racha si fallas un encuentro`;
@@ -271,11 +278,11 @@ export function getBuffDetailText(detailKey) {
     return `🍶 Sake de Binks: x2 Berries en los próximos ${state.doubleLootCharges || 0} encuentros ganados`;
   }
   if (detailKey === "frenzy") {
-    return `🍖 Cebo de Marea Salvaje: +20% Berries en los próximos ${state.frenzyCharges || 0} encuentros ganados`;
+    return `🍖 Cebo de Marea Salvaje: +15% Berries en los próximos ${state.frenzyCharges || 0} encuentros ganados`;
   }
   if (detailKey === "local_radar") {
     const charges = state.localRadarCharges || 0;
-    return `📡 Radar Local de Caleta (${charges} uso${charges === 1 ? "" : "s"} restante${charges === 1 ? "" : "s"}): mantén pulsado un punto del mapa (95 m) y recoge 1 tesoro`;
+    return `📡 Radar Local de Caleta (${charges} uso${charges === 1 ? "" : "s"} restante${charges === 1 ? "" : "s"}): mantén pulsado un punto del mapa (95 m) y recoge 1 tesoro (1 uso)`;
   }
   if (detailKey === "loot_up") {
     return `⚓ Mejora permanente de botín: +${state.lootBonusPct}% · Frutas: +${fruitBonuses.lootBonusPct}% · Reliquias: +${relicBonuses.lootBonusPct}%`;
@@ -289,8 +296,6 @@ export function showWantedAndProfileSheet() {
   const titleObj = getEquippedTitleObj();
   const fruitBonuses = getDevilFruitBonuses();
   const relicBonuses = getRelicBonuses();
-  const lowerCost = getLowerProfileCost();
-  const safeLowerCost = Number(lowerCost) || 0;
 
   const ownedFruits = Array.isArray(state.devilFruits) ? state.devilFruits : [];
   const fruitsSummaryHtml = ownedFruits.length
@@ -341,13 +346,13 @@ export function showWantedAndProfileSheet() {
       ${pointerCardsHtml}
     </div>
     <div class="control-row" style="margin-top:10px;">
-      <button class="btn-secondary" ${state.wantedScore <= 0 || state.berries < safeLowerCost ? "disabled" : ""} onclick="lowerWantedProfile()">🕶️ Bajar perfil (-2 pts · ${safeLowerCost} 💰)</button>
       <button class="btn-gold" onclick="closeSheet()">Seguir explorando</button>
     </div>
   `);
 }
 
 export function showMapPointBuffsSheet(lat, lon) {
+  const now = Date.now();
   const curWeather = getCurrentWeatherObj();
   const wanted = getWantedTier();
   const fruitBonuses = getDevilFruitBonuses();
@@ -366,9 +371,13 @@ export function showMapPointBuffsSheet(lat, lon) {
   });
 
   const activeBuffs = [];
-  if (state.magnetCharges > 0) activeBuffs.push(`🧲 Imán (${state.magnetCharges} cargas · +35 m)`);
+  if (isMagnetActive(now)) {
+    activeBuffs.push(`🧲 Imán (${formatMagnetRemainingMs(state.magnetExpiresAt, now)} restantes · +35 m)`);
+  } else if ((state.inventory?.magnet || 0) > 0) {
+    activeBuffs.push(`🧲 Imán disponible (${state.inventory.magnet} · 5 min al activar · +35 m)`);
+  }
   if (state.doubleLootCharges > 0) activeBuffs.push(`🍶 Sake de Binks (${state.doubleLootCharges} cargas · x2 Berries)`);
-  if (state.frenzyCharges > 0) activeBuffs.push(`🍖 Cebo de Marea Salvaje (${state.frenzyCharges} cargas · +20% Berries)`);
+  if (state.frenzyCharges > 0) activeBuffs.push(`🍖 Cebo de Marea Salvaje (${state.frenzyCharges} cargas · +15% Berries)`);
   if ((state.localRadarCharges || 0) > 0) activeBuffs.push(`📡 Radar Local (${state.localRadarCharges} uso restante · 95 m)`);
   if ((state.inventory.shield || 0) > 0) activeBuffs.push(`🛡️ Escudo de Tripulación (x${state.inventory.shield})`);
   if (state.lootBonusPct > 0) activeBuffs.push(`⚓ Mejora de Botín (+${state.lootBonusPct}%)`);
