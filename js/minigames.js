@@ -726,6 +726,7 @@ export function startRandomMinigame(chest, { openSheet, closeSheet, finalizeEnco
 
   const cancel = () => {
     if (!minigameActive || sessionToken !== activeRoundToken) return;
+    clearActiveMinigame();
     closeSheet();
   };
 

@@ -85,7 +85,7 @@ import {
 const MIN_NODE_SEPARATION_M = 48;
 const ENEMY_PROXIMITY_ATTACK_RADIUS_M = 32;
 const ENEMY_ATTACK_COOLDOWN_MS = 28000;
-const GLOBAL_ENEMY_LOSS_COOLDOWN_MS = 60000;
+const GLOBAL_ENEMY_LOSS_COOLDOWN_MS = 60000; // 1 minuto exacto sin ataques enemigos tras perder o huir
 const ENEMY_CHEST_PICKUP_RADIUS_M = 35;
 const ENEMY_CHEST_PICKUP_CHANCE = 0.25;
 const enemyAttackCooldowns = new Map();
@@ -136,7 +136,7 @@ function refreshTerritoryViews(terrId = activeManagedTerritoryId) {
   }
 }
 
-function getGlobalEnemyCooldownRemainingMs(nowTs = Date.now()) {
+export function getGlobalEnemyCooldownRemainingMs(nowTs = Date.now()) {
   const until = Number(state.globalEnemyCooldownUntil || 0);
   if (!Number.isFinite(until) || until <= nowTs) return 0;
   return until - nowTs;
@@ -236,6 +236,7 @@ export function sellTerritory(terrId) {
   state.berries = (Number(state.berries) || 0) + refund;
   saveProgress();
   renderTerritories();
+  renderSupplyPosts();
   updateHud();
   return refund;
 }
@@ -453,32 +454,57 @@ export function clearPokestopTimer() {
   }
 }
 
+function applyEnemyLossOrEscapeState({ chest = null, basePenalty = 45, stakeLoss = 0, reasonText = "" } = {}) {
+  const safeBasePenalty = Math.max(15, Number(basePenalty) || 45);
+  const safeStakeLoss = Math.max(0, Number(stakeLoss) || 0);
+  const totalLoss = safeBasePenalty + safeStakeLoss;
+
+  state.berries = Math.max(0, (Number(state.berries) || 0) - totalLoss);
+  state.streakCount = 0;
+  state.wantedScore = Math.max(0, (Number(state.wantedScore) || 0) - 1);
+  setGlobalEnemyLossCooldown(Date.now());
+
+  if (chest?.chainMeta) {
+    state.activeChain = null;
+  }
+
+  if (chest) {
+    const isAmbushChest = Boolean(chest.isAmbush) && chest.rarity?.kind !== "enemy";
+    if (isAmbushChest) {
+      state.chests = (state.chests || []).filter(c => c.id !== chest.id);
+    } else {
+      chest.opened = true;
+    }
+  }
+
+  updateMissionProgress(chest?.rarity?.id || "enemy", false, true);
+  renderChests();
+  saveProgress();
+  updateHud();
+  playFeedback("trap");
+
+  const cdSec = Math.round(GLOBAL_ENEMY_LOSS_COOLDOWN_MS / 1000);
+  const stakeNote = safeStakeLoss > 0 ? ` (incl. apuesta ${safeStakeLoss})` : "";
+  showToast(`💥 ${reasonText || "Saliste del combate"}: -${totalLoss} Berries${stakeNote} · ${cdSec}s sin ataques enemigos`);
+}
+
 function handleEnemySheetEscapePenalty() {
   const session = activeEnemyEncounterSession;
   activeEnemyEncounterSession = null;
   if (!session || !session.active) return;
 
-  const chest = (state.chests || []).find(c => c.id === session.chestId);
+  const chest = (state.chests || []).find(c => c.id === session.chestId) || null;
   if (chest && chest.opened) return;
 
-  const basePenalty = Math.max(15, Number(session.penalty || 45) || 45);
   const stakeLoss = Math.max(0, Number(state.allInStake || 0) || 0);
   state.allInStake = 0;
-  const totalLoss = basePenalty + stakeLoss;
 
-  state.berries = Math.max(0, (Number(state.berries) || 0) - totalLoss);
-  state.streakCount = 0;
-  setGlobalEnemyLossCooldown(Date.now());
-
-  if (chest && chest.isAmbush && chest.rarity?.kind !== "enemy") {
-    state.chests = (state.chests || []).filter(c => c.id !== chest.id);
-    renderChests();
-  }
-
-  saveProgress();
-  updateHud();
-  playFeedback("trap");
-  showToast(`🏃 Huiste del combate: -${totalLoss} Berries${stakeLoss > 0 ? ` (incl. apuesta ${stakeLoss})` : ""} · 60s sin ataques enemigos`);
+  applyEnemyLossOrEscapeState({
+    chest,
+    basePenalty: session.penalty || 45,
+    stakeLoss,
+    reasonText: "Huiste de la ronda enemiga"
+  });
 }
 
 export function cancelMinigame(skipCloseSheet = false, notifyCancel = true) {
@@ -1357,7 +1383,15 @@ export function conquerSupplyPostTerritory(postId) {
   updateMissionProgress(null, false, false);
   saveProgress();
   renderTerritories();
+  renderSupplyPosts();
   updateHud();
+
+  const conquerBtn = document.getElementById("conquerPostTerritoryBtn");
+  if (conquerBtn) {
+    conquerBtn.disabled = true;
+    conquerBtn.textContent = "🏴‍☠️ Ya reclamada";
+  }
+
   showTerritoryConquestIntro(newTerritory, post.name, () => {
     showToast(`🏴‍☠️ Territorio conquistado en ${post.name} (Nv.1 · ${initRadius} m)`);
   });
@@ -2009,7 +2043,8 @@ export function finalizeEncounter(chest, won, reasonText = "") {
         playFeedback("ping");
         saveProgress();
         updateHud();
-        showToast(`🛡️ ¡Escudo de Tripulación activado! (${reasonText || "Derrota anulada"})`);
+        const cdNote = isEnemy ? ` · ${Math.round(GLOBAL_ENEMY_LOSS_COOLDOWN_MS / 1000)}s sin ataques enemigos` : "";
+        showToast(`🛡️ ¡Escudo de Tripulación activado! (${reasonText || "Derrota anulada"})${cdNote}`);
         return;
       }
 
@@ -2046,7 +2081,7 @@ export function finalizeEncounter(chest, won, reasonText = "") {
       renderChests();
       saveProgress();
       updateHud();
-      const cdNote = isEnemy ? " · 60s sin ataques enemigos" : "";
+      const cdNote = isEnemy ? ` · ${Math.round(GLOBAL_ENEMY_LOSS_COOLDOWN_MS / 1000)}s sin ataques enemigos` : "";
       const ambushNote = isAmbushChest ? " · Cofre emboscada perdido" : "";
       showToast(`💥 ${reasonText || "Derrota"}: -${pen} Berries${stakeUsed > 0 ? ` (incl. apuesta ${stakeUsed})` : ""}${ambushNote}${cdNote}`);
       return;
@@ -2279,7 +2314,7 @@ export function launchEncounterMinigame(chestId, stakeAmount = 0) {
   if (isEnemy) {
     const cdRem = getGlobalEnemyCooldownRemainingMs(Date.now());
     if (cdRem > 0) {
-      showToast(`⏳ Enfriamiento tras derrota: ${Math.ceil(cdRem / 1000)}s sin combates enemigos`);
+      showToast(`⏳ Enfriamiento tras derrota/huida: ${Math.ceil(cdRem / 1000)}s sin combates enemigos`);
       return;
     }
   }
@@ -2299,6 +2334,7 @@ export function launchEncounterMinigame(chestId, stakeAmount = 0) {
     }
   };
 
+  // Mantenemos la sesión activa desde el inicio del combate/intro para que cerrar con ✕ penalice y active el cooldown de 60s
   activeEnemyEncounterSession = isEnemy
     ? {
         active: true,
