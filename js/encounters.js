@@ -88,7 +88,11 @@ const ENEMY_ATTACK_COOLDOWN_MS = 28000;
 const GLOBAL_ENEMY_LOSS_COOLDOWN_MS = 60000; // 1 minuto exacto sin ataques enemigos tras perder o huir
 const ENEMY_CHEST_PICKUP_RADIUS_M = 35;
 const ENEMY_CHEST_PICKUP_CHANCE = 0.25;
+const ENEMY_RIVAL_FIGHT_RADIUS_M = 22;
+const ENEMY_RIVAL_FIGHT_CHANCE = 0.04; // Muy rara vez (4% al coincidir muy cerca)
+const ENEMY_RIVAL_FIGHT_COOLDOWN_MS = 120000; // 2 min entre peleas entre rivales
 const enemyAttackCooldowns = new Map();
+const enemyRivalFightCooldowns = new Map();
 
 let activePokestopTimer = null;
 let activeIntroTimer = null;
@@ -151,10 +155,18 @@ export function registerEncounterSheetHooks(hooks = {}) {
 }
 
 function refreshTerritoryViews(terrId = activeManagedTerritoryId) {
-  onRenderInventorySheet();
-  if (terrId && activeManagedTerritoryId === terrId && (state.territories || []).some(t => t.id === terrId)) {
+  const isManagingFromMap = Boolean(
+    terrId &&
+    activeManagedTerritoryId === terrId &&
+    (state.territories || []).some(t => t.id === terrId)
+  );
+
+  if (isManagingFromMap) {
     openTerritoryManageSheet(terrId);
+    return;
   }
+
+  onRenderInventorySheet();
 }
 
 export function getGlobalEnemyCooldownRemainingMs(nowTs = Date.now()) {
@@ -760,6 +772,38 @@ export async function stepEnemiesPatrol() {
     node.lat = nextPt.lat;
     node.lon = nextPt.lon;
     movedAny = true;
+
+    const nowRivalTs = Date.now();
+    const lastRivalCd = enemyRivalFightCooldowns.get(node.id) || 0;
+    if (nowRivalTs - lastRivalCd >= ENEMY_RIVAL_FIGHT_COOLDOWN_MS && Math.random() < ENEMY_RIVAL_FIGHT_CHANCE) {
+      const rival = (state.chests || []).find(other => {
+        if (!other || other.id === node.id || other.opened) return false;
+        if (!isEnemyNode(other)) return false;
+        const otherCd = enemyRivalFightCooldowns.get(other.id) || 0;
+        if (nowRivalTs - otherCd < ENEMY_RIVAL_FIGHT_COOLDOWN_MS) return false;
+        return distanceMeters(node.lat, node.lon, other.lat, other.lon) <= ENEMY_RIVAL_FIGHT_RADIUS_M;
+      });
+
+      if (rival) {
+        enemyRivalFightCooldowns.set(node.id, nowRivalTs);
+        enemyRivalFightCooldowns.set(rival.id, nowRivalTs);
+
+        const nodePower = (Number(node.rarity?.mult) || 1) + (node.isAdmiral ? 2 : 0) + Math.random();
+        const rivalPower = (Number(rival.rarity?.mult) || 1) + (rival.isAdmiral ? 2 : 0) + Math.random();
+        const winner = nodePower >= rivalPower ? node : rival;
+        const loser = winner.id === node.id ? rival : node;
+
+        if (loser.chainMeta && state.activeChain?.chestId === loser.id) {
+          state.activeChain = null;
+        }
+        state.chests = state.chests.filter(c => c.id !== loser.id);
+        if (state.selectedChestId === loser.id) {
+          state.selectedChestId = winner.id;
+        }
+        pickedUpAny = true;
+        showToast(`⚔️ ¡Escaramuza! ${winner.rarity?.name || winner.title} derrotó a ${loser.rarity?.name || loser.title}`);
+      }
+    }
 
     if (Math.random() < ENEMY_CHEST_PICKUP_CHANCE) {
       const nearbyChest = (state.chests || []).find(other => {
