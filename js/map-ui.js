@@ -180,29 +180,6 @@ export function isPointerUnlocked(styleId) {
   return unlocked.includes(styleId);
 }
 
-export function tryUnlockPointerFromTreasure(chest) {
-  if (!chest || chest.rarity?.kind === "enemy") return "";
-  if (!Array.isArray(state.unlockedPointerIds)) state.unlockedPointerIds = ["compass_gold"];
-  const candidates = GPS_POINTER_STYLES.filter(ps => !ps.starter && !isPointerUnlocked(ps.id));
-  if (!candidates.length) return "";
-
-  const rarityId = chest.rarity?.id;
-  const rarityBoost = rarityId === "cursed" ? 1.45 : (rarityId === "gold" ? 1.3 : (rarityId === "silver" ? 1.05 : 0.85));
-  const shuffled = [...candidates].sort(() => Math.random() - 0.5);
-  for (const cand of shuffled) {
-    const chance = Math.min(0.65, (cand.dropChance || 0.15) * rarityBoost);
-    if (Math.random() < chance) {
-      state.unlockedPointerIds.push(cand.id);
-      if (!state.pointerStyleId || state.pointerStyleId === "compass_gold") {
-        state.pointerStyleId = cand.id;
-        applyPointerVisualStyle();
-      }
-      return ` · 🎯 ¡Nuevo puntero GPS en tesoro: ${cand.emoji} ${cand.name}!`;
-    }
-  }
-  return "";
-}
-
 const initialCenter = hasValidCoords(state.lat, state.lon) ? [state.lat, state.lon] : [0, 0];
 const initialZoom = hasValidCoords(state.lat, state.lon) ? 16 : 2;
 
@@ -239,6 +216,29 @@ export function applyPointerVisualStyle() {
   if (arrowEl) {
     arrowEl.style.color = st.color;
   }
+}
+
+export function tryUnlockPointerFromTreasure(chest) {
+  if (!chest || chest.rarity?.kind === "enemy") return "";
+  if (!Array.isArray(state.unlockedPointerIds)) state.unlockedPointerIds = ["compass_gold"];
+  const candidates = GPS_POINTER_STYLES.filter(ps => !ps.starter && !isPointerUnlocked(ps.id));
+  if (!candidates.length) return "";
+
+  const rarityId = chest.rarity?.id;
+  const rarityBoost = rarityId === "cursed" ? 1.45 : (rarityId === "gold" ? 1.3 : (rarityId === "silver" ? 1.05 : 0.85));
+  const shuffled = [...candidates].sort(() => Math.random() - 0.5);
+  for (const cand of shuffled) {
+    const chance = Math.min(0.65, (cand.dropChance || 0.15) * rarityBoost);
+    if (Math.random() < chance) {
+      state.unlockedPointerIds.push(cand.id);
+      if (!state.pointerStyleId || state.pointerStyleId === "compass_gold") {
+        state.pointerStyleId = cand.id;
+        applyPointerVisualStyle();
+      }
+      return ` · 🎯 ¡Nuevo puntero GPS en tesoro: ${cand.emoji} ${cand.name}!`;
+    }
+  }
+  return "";
 }
 
 export const openRadiusCircle = L.circle(initialCenter, {
@@ -283,51 +283,20 @@ const chestLayerGroup = L.layerGroup().addTo(map);
 const localRadarLayerGroup = L.layerGroup().addTo(map);
 const chestMarkerMap = new Map();
 
-map.on("click", e => {
-  if (mapLongPressFired) {
-    mapLongPressFired = false;
-    return;
+export function collectTreasureFromLocalRadar(chestId) {
+  const chest = (state.chests || []).find(c => c.id === chestId && !c.opened);
+  if (!chest) return;
+  state.localRadarCharges = Math.max(0, (state.localRadarCharges || 0) - 1);
+  state.localRadarActiveUntil = 0;
+  if (state.localRadarCharges <= 0) {
+    localRadarLayerGroup.clearLayers();
   }
-  if (!e?.latlng) return;
-  showMapPointBuffsSheet(e.latlng.lat, e.latlng.lng);
-});
-
-map.on("mousedown", e => {
-  if (!e?.latlng) return;
-  clearTimeout(mapLongPressTimer);
-  mapLongPressFired = false;
-  mapLongPressTimer = setTimeout(() => {
-    mapLongPressFired = true;
-    handleMapLongPress(e.latlng.lat, e.latlng.lng);
-  }, 550);
-});
-
-map.on("mouseup dragstart zoomstart", () => {
-  clearTimeout(mapLongPressTimer);
-});
-
-map.getContainer().addEventListener("touchstart", e => {
-  if (!e.touches || e.touches.length !== 1) return;
-  const t = e.touches[0];
-  clearTimeout(mapLongPressTimer);
-  mapLongPressFired = false;
-  mapLongPressTimer = setTimeout(() => {
-    const rect = map.getContainer().getBoundingClientRect();
-    const ll = map.containerPointToLatLng([t.clientX - rect.left, t.clientY - rect.top]);
-    if (ll) {
-      mapLongPressFired = true;
-      handleMapLongPress(ll.lat, ll.lng);
-    }
-  }, 550);
-}, { passive: true });
-
-map.getContainer().addEventListener("touchmove", () => {
-  clearTimeout(mapLongPressTimer);
-}, { passive: true });
-
-map.getContainer().addEventListener("touchend", () => {
-  clearTimeout(mapLongPressTimer);
-}, { passive: true });
+  closeSheet();
+  saveProgress();
+  updateHud();
+  onFinalizeEncounter(chest, true, "Recogido mediante Radar Local (1 uso)");
+}
+window.collectTreasureFromLocalRadar = collectTreasureFromLocalRadar;
 
 export function handleMapLongPress(lat, lon) {
   const charges = state.localRadarCharges || 0;
@@ -384,19 +353,51 @@ export function handleMapLongPress(lat, lon) {
   `);
 }
 
-export function collectTreasureFromLocalRadar(chestId) {
-  const chest = (state.chests || []).find(c => c.id === chestId && !c.opened);
-  if (!chest) return;
-  state.localRadarCharges = Math.max(0, (state.localRadarCharges || 0) - 1);
-  state.localRadarActiveUntil = 0;
-  if (state.localRadarCharges <= 0) {
-    localRadarLayerGroup.clearLayers();
+map.on("click", e => {
+  if (mapLongPressFired) {
+    mapLongPressFired = false;
+    return;
   }
-  closeSheet();
-  saveProgress();
-  updateHud();
-  onFinalizeEncounter(chest, true, "Recogido mediante Radar Local (1 uso)");
-}
+  if (!e?.latlng) return;
+  showMapPointBuffsSheet(e.latlng.lat, e.latlng.lng);
+});
+
+map.on("mousedown", e => {
+  if (!e?.latlng) return;
+  clearTimeout(mapLongPressTimer);
+  mapLongPressFired = false;
+  mapLongPressTimer = setTimeout(() => {
+    mapLongPressFired = true;
+    handleMapLongPress(e.latlng.lat, e.latlng.lng);
+  }, 550);
+});
+
+map.on("mouseup dragstart zoomstart", () => {
+  clearTimeout(mapLongPressTimer);
+});
+
+map.getContainer().addEventListener("touchstart", e => {
+  if (!e.touches || e.touches.length !== 1) return;
+  const t = e.touches[0];
+  clearTimeout(mapLongPressTimer);
+  mapLongPressFired = false;
+  mapLongPressTimer = setTimeout(() => {
+    const rect = map.getContainer().getBoundingClientRect();
+    const ll = map.containerPointToLatLng([t.clientX - rect.left, t.clientY - rect.top]);
+    if (ll) {
+      mapLongPressFired = true;
+      handleMapLongPress(ll.lat, ll.lng);
+    }
+  }, 550);
+}, { passive: true });
+
+map.getContainer().addEventListener("touchmove", () => {
+  clearTimeout(mapLongPressTimer);
+}, { passive: true });
+
+map.getContainer().addEventListener("touchend", () => {
+  clearTimeout(mapLongPressTimer);
+}, { passive: true });
 
 export function renderDailyRoute(nowTs = Date.now()) {
   if (!state.showDailyRoute || !state.hasRealGps) {
@@ -439,6 +440,30 @@ export function recordDailyRoutePoint(lat, lon) {
   }
   renderDailyRoute(nowTs);
 }
+
+export function selectRadarTarget(chestId, lat, lon) {
+  state.selectedChestId = chestId;
+  saveProgress();
+  updateHud();
+  closeSheet();
+  map.setView([lat, lon], 17);
+  showToast("🎯 Objetivo seleccionado en el Log Pose");
+}
+window.selectRadarTarget = selectRadarTarget;
+
+export function selectRadarStop(postId, lat, lon) {
+  closeSheet();
+  map.setView([lat, lon], 17);
+  onOpenSupplyPostModal(postId);
+}
+window.selectRadarStop = selectRadarStop;
+
+export function selectRadarTavern(tavernId, lat, lon) {
+  closeSheet();
+  map.setView([lat, lon], 17);
+  onOpenTavernModal(tavernId);
+}
+window.selectRadarTavern = selectRadarTavern;
 
 export function setClassicRadarFilter(mode = "all") {
   const allowed = ["all", "stop", "enemy", "chest", "tavern"];
@@ -547,28 +572,7 @@ export function openClassicRadarModal() {
     }
   `);
 }
-
-export function selectRadarTarget(chestId, lat, lon) {
-  state.selectedChestId = chestId;
-  saveProgress();
-  updateHud();
-  closeSheet();
-  map.setView([lat, lon], 17);
-  showToast("🎯 Objetivo seleccionado en el Log Pose");
-}
-
-export function selectRadarStop(postId, lat, lon) {
-  closeSheet();
-  map.setView([lat, lon], 17);
-  onOpenSupplyPostModal(postId);
-}
-
-export function selectRadarTavern(tavernId, lat, lon) {
-  closeSheet();
-  map.setView([lat, lon], 17);
-  onOpenTavernModal(tavernId);
-}
-window.selectRadarTavern = selectRadarTavern;
+window.openClassicRadarModal = openClassicRadarModal;
 
 export function renderTavernNodes() {
   tavernLayerGroup.clearLayers();
@@ -1111,6 +1115,20 @@ export function setPosition(lat, lon, real = false, accMeters = null) {
   updateHud();
 }
 
+export function handleOrientation(e) {
+  let heading = null;
+  if (typeof e.webkitCompassHeading === "number" && !Number.isNaN(e.webkitCompassHeading)) {
+    heading = e.webkitCompassHeading;
+  } else if (typeof e.alpha === "number") {
+    heading = (360 - e.alpha) % 360;
+  }
+  if (typeof heading === "number" && !Number.isNaN(heading)) {
+    state.deviceHeading = heading;
+    state.compassActive = true;
+    updateHud();
+  }
+}
+
 export function enableDeviceCompass() {
   if (typeof DeviceOrientationEvent !== "undefined" &&
       typeof DeviceOrientationEvent.requestPermission === "function") {
@@ -1126,20 +1144,6 @@ export function enableDeviceCompass() {
   } else if ("ondeviceorientationabsolute" in window || "ondeviceorientation" in window) {
     window.addEventListener("deviceorientationabsolute", handleOrientation, true);
     window.addEventListener("deviceorientation", handleOrientation, true);
-    state.compassActive = true;
-    updateHud();
-  }
-}
-
-export function handleOrientation(e) {
-  let heading = null;
-  if (typeof e.webkitCompassHeading === "number" && !Number.isNaN(e.webkitCompassHeading)) {
-    heading = e.webkitCompassHeading;
-  } else if (typeof e.alpha === "number") {
-    heading = (360 - e.alpha) % 360;
-  }
-  if (typeof heading === "number" && !Number.isNaN(heading)) {
-    state.deviceHeading = heading;
     state.compassActive = true;
     updateHud();
   }
