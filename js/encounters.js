@@ -1235,9 +1235,9 @@ function pickEncounter(forcedId = null) {
     const e = ENEMY_TEMPLATES[Math.floor(Math.random() * ENEMY_TEMPLATES.length)];
     return { kind: "enemy", id: "enemy", name: e.name, emoji: e.emoji, badge: "badge-enemy", mult: e.mult * 0.85, penalty: e.penalty };
   }
-  if (r < 0.65) return { kind: "chest", id: "wood", name: "Cofre de Madera", emoji: "📦", badge: "badge-wood", mult: 0.9, penalty: 55 };
-  if (r < 0.84) return { kind: "chest", id: "silver", name: "Cofre de Plata", emoji: "🧰", badge: "badge-silver", mult: 1.55, penalty: 75 };
-  if (r < 0.875) return { kind: "chest", id: "gold", name: "Cofre de Oro", emoji: "👑", badge: "badge-gold", mult: 2.5, penalty: 95 };
+  if (r < 0.72) return { kind: "chest", id: "wood", name: "Cofre de Madera", emoji: "📦", badge: "badge-wood", mult: 0.9, penalty: 55 };
+  if (r < 0.94) return { kind: "chest", id: "silver", name: "Cofre de Plata", emoji: "🧰", badge: "badge-silver", mult: 1.55, penalty: 75 };
+  if (r < 0.985) return { kind: "chest", id: "gold", name: "Cofre de Oro", emoji: "👑", badge: "badge-gold", mult: 2.5, penalty: 95 };
   return { kind: "chest", id: "cursed", name: "Cofre Maldito Marina", emoji: "☠️", badge: "badge-cursed", mult: 3.3, penalty: 120 };
 }
 
