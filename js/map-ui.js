@@ -36,7 +36,6 @@ import {
   syncWeatherVisualEffects,
   updateGpsWarningBanner
 } from "./ui-core.js";
-import { openTavernSheet } from "./encounters.js";
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -76,19 +75,19 @@ let memoryFilterMode = "all";
 let classicRadarFilter = "all";
 let wobbleRafId = null;
 
-let onGetDiceRemainingMs = () => 0;
-let onGetFilteredChests = () => (state.chests || []).filter(c => !c.opened);
-let onOpenChest = () => {};
-let onOpenSupplyPostModal = () => {};
-let onOpenTavernModal = tavernId => openTavernSheet(tavernId);
-let onOpenTerritoryModal = () => {};
-let onFinalizeEncounter = () => {};
-let onGenerateChests = () => {};
-let onEnsureSupplyPostsAround = () => {};
-let onEnsureTavernNodesAround = () => {};
-let onCheckAutoRespawnOnMove = () => {};
-let onGetSupplyRemainingMs = () => 0;
-let onGetTerritoryDisplayName = t => (t?.customName && t.customName.trim()) ? t.customName.trim() : (t?.name || "Territorio");
+var onGetDiceRemainingMs = () => 0;
+var onGetFilteredChests = () => (state.chests || []).filter(c => !c.opened);
+var onOpenChest = () => {};
+var onOpenSupplyPostModal = () => {};
+var onOpenTavernModal = () => {};
+var onOpenTerritoryModal = () => {};
+var onFinalizeEncounter = () => {};
+var onGenerateChests = () => {};
+var onEnsureSupplyPostsAround = () => {};
+var onEnsureTavernNodesAround = () => {};
+var onCheckAutoRespawnOnMove = () => {};
+var onGetSupplyRemainingMs = () => 0;
+var onGetTerritoryDisplayName = t => (t?.customName && t.customName.trim()) ? t.customName.trim() : (t?.name || "Territorio");
 
 export function registerMapUiHooks(hooks = {}) {
   if (typeof hooks.onGetDiceRemainingMs === "function") onGetDiceRemainingMs = hooks.onGetDiceRemainingMs;
@@ -154,7 +153,7 @@ export function syncMapFloatingButtons(nowTs = Date.now()) {
   }
 
   if (!respawnBtn) return;
-  const remainingMs = onGetDiceRemainingMs(nowTs);
+  const remainingMs = typeof onGetDiceRemainingMs === "function" ? onGetDiceRemainingMs(nowTs) : 0;
   const onCooldown = remainingMs > 0;
 
   const shouldHideDice = onCooldown;
