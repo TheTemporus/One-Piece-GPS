@@ -238,8 +238,10 @@ export function updateGpsWarningBanner() {
   el.classList.add("show");
 }
 
-export function openSheet(html) {
-  onBeforeCancelMinigame();
+export function openSheet(html, cancelActiveGame = true) {
+  if (cancelActiveGame) {
+    onBeforeCancelMinigame();
+  }
   const backdrop = document.getElementById("modalBackdrop");
   const card = document.getElementById("sheetCard");
   if (!backdrop || !card) return;
@@ -253,6 +255,7 @@ export function closeSheet() {
   if (backdrop) backdrop.classList.remove("open");
   onAfterSheetClose();
 }
+window.closeSheet = closeSheet;
 
 export function getBuffDetailText(detailKey) {
   const wanted = getWantedTier();
