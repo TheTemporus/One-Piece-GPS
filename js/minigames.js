@@ -80,6 +80,20 @@ function buildRoundHeader(baseHeader, roundNum, totalRounds) {
   return `${baseHeader} · <strong>Ronda ${roundNum}/${totalRounds}</strong>`;
 }
 
+function bindCloseButton(onClose) {
+  const closeBtn = document.getElementById("mgCloseBtn");
+  if (!closeBtn) return;
+  closeBtn.disabled = false;
+  closeBtn.style.pointerEvents = "auto";
+  closeBtn.onclick = ev => {
+    if (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+    onClose();
+  };
+}
+
 const MINIGAMES = {
   pulse: {
     id: "pulse",
@@ -92,7 +106,7 @@ const MINIGAMES = {
       openSheet(`
         <div class="sheet-head">
           <h3 style="margin:0;">⚡ Golpe de Haki</h3>
-          <button class="close-btn" id="mgCloseBtn">✕</button>
+          <button type="button" class="close-btn" id="mgCloseBtn">✕</button>
         </div>
         <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
@@ -101,12 +115,11 @@ const MINIGAMES = {
             <div class="pulse-zone"></div>
             <div class="pulse-needle" id="pulseNeedle"></div>
           </div>
-          <button class="btn-gold" id="hitPulseBtn" style="width:100%;padding:12px;">¡GOLPEAR AHORA!</button>
+          <button type="button" class="btn-gold" id="hitPulseBtn" style="width:100%;padding:12px;">¡GOLPEAR AHORA!</button>
         </div>
       `);
 
-      const closeBtn = document.getElementById("mgCloseBtn");
-      if (closeBtn) closeBtn.onclick = cancel;
+      bindCloseButton(cancel);
       const needle = document.getElementById("pulseNeedle");
 
       trackTimer(
@@ -154,22 +167,21 @@ const MINIGAMES = {
       openSheet(`
         <div class="sheet-head">
           <h3 style="margin:0;">⚔️ Duelo Pirata</h3>
-          <button class="close-btn" id="mgCloseBtn">✕</button>
+          <button type="button" class="close-btn" id="mgCloseBtn">✕</button>
         </div>
         <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
           <div style="font-size:13px;font-weight:700;">Elige tu movimiento para superar al rival</div>
           <div class="card-sub">Ataque vence a Guardia · Guardia a Contraataque · Contraataque a Ataque (empate = ventaja de capitán)</div>
           <div class="duel-grid">
-            <button class="duel-btn" data-move="attack"><span>🗡️</span><span>Ataque</span></button>
-            <button class="duel-btn" data-move="guard"><span>🛡️</span><span>Guardia</span></button>
-            <button class="duel-btn" data-move="counter"><span>⚡</span><span>Contra</span></button>
+            <button type="button" class="duel-btn" data-move="attack"><span>🗡️</span><span>Ataque</span></button>
+            <button type="button" class="duel-btn" data-move="guard"><span>🛡️</span><span>Guardia</span></button>
+            <button type="button" class="duel-btn" data-move="counter"><span>⚡</span><span>Contra</span></button>
           </div>
         </div>
       `);
 
-      const closeBtn = document.getElementById("mgCloseBtn");
-      if (closeBtn) closeBtn.onclick = cancel;
+      bindCloseButton(cancel);
 
       document.querySelectorAll(".duel-btn").forEach(btn => {
         btn.onclick = () => {
@@ -210,7 +222,7 @@ const MINIGAMES = {
       openSheet(`
         <div class="sheet-head">
           <h3 style="margin:0;">🏴‍☠️ Saqueo Relámpago</h3>
-          <button class="close-btn" id="mgCloseBtn">✕</button>
+          <button type="button" class="close-btn" id="mgCloseBtn">✕</button>
         </div>
         <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
@@ -221,15 +233,14 @@ const MINIGAMES = {
             ${tiles
               .map(
                 t =>
-                  `<button class="loot-tile" data-idx="${t.idx}" data-good="${t.isGood ? "1" : "0"}">${t.isGood ? "💎" : "💣"}</button>`
+                  `<button type="button" class="loot-tile" data-idx="${t.idx}" data-good="${t.isGood ? "1" : "0"}">${t.isGood ? "💎" : "💣"}</button>`
               )
               .join("")}
           </div>
         </div>
       `);
 
-      const closeBtn = document.getElementById("mgCloseBtn");
-      if (closeBtn) closeBtn.onclick = cancel;
+      bindCloseButton(cancel);
       const timerEl = document.getElementById("blitzTimer");
 
       trackTimer(
@@ -282,7 +293,7 @@ const MINIGAMES = {
       openSheet(`
         <div class="sheet-head">
           <h3 style="margin:0;">🔐 Forzar Cerradura</h3>
-          <button class="close-btn" id="mgCloseBtn">✕</button>
+          <button type="button" class="close-btn" id="mgCloseBtn">✕</button>
         </div>
         <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
@@ -296,15 +307,14 @@ const MINIGAMES = {
             ${symbols
               .map(
                 s =>
-                  `<button class="duel-btn lock-btn" data-sym="${s.id}"><span>${s.glyph}</span><span>${s.name}</span></button>`
+                  `<button type="button" class="duel-btn lock-btn" data-sym="${s.id}"><span>${s.glyph}</span><span>${s.name}</span></button>`
               )
               .join("")}
           </div>
         </div>
       `);
 
-      const closeBtn = document.getElementById("mgCloseBtn");
-      if (closeBtn) closeBtn.onclick = cancel;
+      bindCloseButton(cancel);
       const timerEl = document.getElementById("lockTimer");
 
       trackTimer(
@@ -351,7 +361,7 @@ const MINIGAMES = {
       openSheet(`
         <div class="sheet-head">
           <h3 style="margin:0;">🎯 Caza de Vigías</h3>
-          <button class="close-btn" id="mgCloseBtn">✕</button>
+          <button type="button" class="close-btn" id="mgCloseBtn">✕</button>
         </div>
         <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
@@ -360,14 +370,13 @@ const MINIGAMES = {
           </div>
           <div class="loot-grid" id="huntGrid">
             ${Array.from({ length: 9 }, (_, i) =>
-              `<button class="loot-tile hunt-tile" data-idx="${i}">${i === activeCell ? "🎯" : "🌊"}</button>`
+              `<button type="button" class="loot-tile hunt-tile" data-idx="${i}">${i === activeCell ? "🎯" : "🌊"}</button>`
             ).join("")}
           </div>
         </div>
       `);
 
-      const closeBtn = document.getElementById("mgCloseBtn");
-      if (closeBtn) closeBtn.onclick = cancel;
+      bindCloseButton(cancel);
       const hitsEl = document.getElementById("huntHits");
       const timerEl = document.getElementById("huntTimer");
       const tiles = [...document.querySelectorAll(".hunt-tile")];
@@ -427,21 +436,20 @@ const MINIGAMES = {
       openSheet(`
         <div class="sheet-head">
           <h3 style="margin:0;">🛢️ Trile de Barriles</h3>
-          <button class="close-btn" id="mgCloseBtn">✕</button>
+          <button type="button" class="close-btn" id="mgCloseBtn">✕</button>
         </div>
         <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
           <div style="font-size:13px;font-weight:700;" id="shellStatus">Mezclando barriles...</div>
           <div class="duel-grid">
             ${[0, 1, 2]
-              .map(i => `<button class="duel-btn shell-btn" data-idx="${i}" disabled><span>🛢️</span><span>Barril ${i + 1}</span></button>`)
+              .map(i => `<button type="button" class="duel-btn shell-btn" data-idx="${i}" disabled><span>🛢️</span><span>Barril ${i + 1}</span></button>`)
               .join("")}
           </div>
         </div>
       `);
 
-      const closeBtn = document.getElementById("mgCloseBtn");
-      if (closeBtn) closeBtn.onclick = cancel;
+      bindCloseButton(cancel);
       const statusEl = document.getElementById("shellStatus");
       const btns = [...document.querySelectorAll(".shell-btn")];
 
@@ -486,7 +494,7 @@ const MINIGAMES = {
       openSheet(`
         <div class="sheet-head">
           <h3 style="margin:0;">💣 Carga del Cañón</h3>
-          <button class="close-btn" id="mgCloseBtn">✕</button>
+          <button type="button" class="close-btn" id="mgCloseBtn">✕</button>
         </div>
         <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
@@ -496,12 +504,11 @@ const MINIGAMES = {
             <div class="pulse-needle" id="cannonBar" style="left:0%;"></div>
           </div>
           <div class="card-sub" id="cannonPct">Potencia: 0%</div>
-          <button class="btn-gold" id="fireCannonBtn" style="width:100%;padding:12px;">MANTENER PARA CARGAR</button>
+          <button type="button" class="btn-gold" id="fireCannonBtn" style="width:100%;padding:12px;">MANTENER PARA CARGAR</button>
         </div>
       `);
 
-      const closeBtn = document.getElementById("mgCloseBtn");
-      if (closeBtn) closeBtn.onclick = cancel;
+      bindCloseButton(cancel);
       const btn = document.getElementById("fireCannonBtn");
       const bar = document.getElementById("cannonBar");
       const pctEl = document.getElementById("cannonPct");
@@ -559,7 +566,7 @@ const MINIGAMES = {
       openSheet(`
         <div class="sheet-head">
           <h3 style="margin:0;">⚡ Ráfaga de Reflejos</h3>
-          <button class="close-btn" id="mgCloseBtn">✕</button>
+          <button type="button" class="close-btn" id="mgCloseBtn">✕</button>
         </div>
         <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
@@ -570,15 +577,14 @@ const MINIGAMES = {
             ${[0, 1, 2]
               .map(
                 i =>
-                  `<button class="duel-btn reflex-btn" data-idx="${i}"><span>${i === litIdx ? "🔥" : "⚪"}</span><span>Botón ${i + 1}</span></button>`
+                  `<button type="button" class="duel-btn reflex-btn" data-idx="${i}"><span>${i === litIdx ? "🔥" : "⚪"}</span><span>Botón ${i + 1}</span></button>`
               )
               .join("")}
           </div>
         </div>
       `);
 
-      const closeBtn = document.getElementById("mgCloseBtn");
-      if (closeBtn) closeBtn.onclick = cancel;
+      bindCloseButton(cancel);
       const countEl = document.getElementById("reflexCount");
       const timerEl = document.getElementById("reflexTimer");
       const btns = [...document.querySelectorAll(".reflex-btn")];
@@ -639,7 +645,7 @@ const MINIGAMES = {
       openSheet(`
         <div class="sheet-head">
           <h3 style="margin:0;">🧨 Campo de Minas</h3>
-          <button class="close-btn" id="mgCloseBtn">✕</button>
+          <button type="button" class="close-btn" id="mgCloseBtn">✕</button>
         </div>
         <div class="card-sub">${buildRoundHeader(headerNote, roundNum, totalRounds)}</div>
         <div class="mg-box">
@@ -647,13 +653,12 @@ const MINIGAMES = {
             Abre <span id="mineFound">0</span>/${cfg.mineGoal} casillas limpias sin tocar una mina (3 trampas ocultas)
           </div>
           <div class="loot-grid">
-            ${Array.from({ length: 9 }, (_, i) => `<button class="loot-tile mine-tile" data-idx="${i}">❓</button>`).join("")}
+            ${Array.from({ length: 9 }, (_, i) => `<button type="button" class="loot-tile mine-tile" data-idx="${i}">❓</button>`).join("")}
           </div>
         </div>
       `);
 
-      const closeBtn = document.getElementById("mgCloseBtn");
-      if (closeBtn) closeBtn.onclick = cancel;
+      bindCloseButton(cancel);
       const foundEl = document.getElementById("mineFound");
       const allTiles = [...document.querySelectorAll(".mine-tile")];
 
@@ -752,10 +757,13 @@ export function startRandomMinigame(chest, { openSheet, closeSheet, finalizeEnco
       if (roundNum < totalRounds) {
         showToast(`✅ Ronda ${roundNum}/${totalRounds} superada · ¡Siguiente ronda!`);
         const nextRoundNum = roundNum + 1;
-        setTimeout(() => {
-          if (!minigameActive || sessionToken !== activeRoundToken) return;
-          runRound(nextRoundNum, pickedKey);
-        }, 220);
+        trackTimer(
+          setTimeout(() => {
+            if (!minigameActive || sessionToken !== activeRoundToken) return;
+            runRound(nextRoundNum, pickedKey);
+          }, 220),
+          "timeout"
+        );
         return;
       }
 

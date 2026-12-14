@@ -94,6 +94,7 @@ let activePokestopTimer = null;
 let activeIntroTimer = null;
 let pendingEpicCelebration = null;
 let isClosingSheetInternally = false;
+let isFinalizingEncounter = false;
 let activeManagedTerritoryId = null;
 let activeEnemyEncounterSession = null;
 let lastBusterWarningAt = 0;
@@ -477,10 +478,17 @@ function handleEnemySheetEscapePenalty() {
   saveProgress();
   updateHud();
   playFeedback("trap");
-  showToast(`🏃 Huiste de la ronda de enemigos: -${totalLoss} Berries · 60s sin ataques enemigos`);
+  showToast(`🏃 Huiste del combate: -${totalLoss} Berries${stakeLoss > 0 ? ` (incl. apuesta ${stakeLoss})` : ""} · 60s sin ataques enemigos`);
 }
 
 export function cancelMinigame(skipCloseSheet = false, notifyCancel = true) {
+  if (isFinalizingEncounter) {
+    clearActiveMinigame();
+    clearPokestopTimer();
+    clearEpicIntroTimer();
+    return;
+  }
+
   const hadEnemySession = Boolean(activeEnemyEncounterSession?.active);
   if (hadEnemySession) {
     handleEnemySheetEscapePenalty();
@@ -682,7 +690,6 @@ export async function stepEnemiesPatrol() {
 
   for (const node of [...state.chests]) {
     if (!node || node.opened) continue;
-    // Un cofre emboscada no es un enemigo móvil: no debe patrullar
     if (node.isAmbush && node.rarity?.kind !== "enemy") continue;
     const isEnemy = node.rarity?.kind === "enemy" || Boolean(node.rarity?.isAdmiral);
     if (!isEnemy) continue;
@@ -704,7 +711,6 @@ export async function stepEnemiesPatrol() {
     node.lon = nextPt.lon;
     movedAny = true;
 
-    // A veces los enemigos recogen cofres cercanos y los hacen desaparecer
     if (Math.random() < ENEMY_CHEST_PICKUP_CHANCE) {
       const nearbyChest = (state.chests || []).find(other => {
         if (!other || other.id === node.id || other.opened) return false;
@@ -1275,7 +1281,6 @@ export function spinSupplyPost(postId) {
         <div class="card-sub">Parada girada · Ya puedes reclamar su territorio</div>
       `;
     }
-    // Refresca el botón de conquistar sin cerrar el modal para permitir conquistar de inmediato
     const conquerBtn = document.getElementById("conquerPostTerritoryBtn");
     const conquestCost = getTerritoryConquestCost((state.territories || []).length);
     const alreadyClaimed = (state.territories || []).some(t => t.postId === post.id);
@@ -1983,269 +1988,287 @@ export function claimMission(missionId) {
 
 export function finalizeEncounter(chest, won, reasonText = "") {
   if (!chest || chest.opened) return;
+  isFinalizingEncounter = true;
   activeEnemyEncounterSession = null;
-  isClosingSheetInternally = true;
-  try {
-    closeSheet();
-  } finally {
-    isClosingSheetInternally = false;
-  }
-  syncDailyTracker();
-  const isEnemy = chest.rarity.kind === "enemy" || Boolean(chest.isAmbush);
-  const prevTier = getWantedTier();
+  clearActiveMinigame();
+  clearPokestopTimer();
+  clearEpicIntroTimer();
 
-  const stakeUsed = state.allInStake || 0;
+  const stakeUsed = Math.max(0, Number(state.allInStake || 0) || 0);
   state.allInStake = 0;
 
-  if (!won) {
-    if ((state.inventory.shield || 0) > 0) {
-      state.inventory.shield -= 1;
-      if (isEnemy) setGlobalEnemyLossCooldown(Date.now());
-      playFeedback("ping");
+  try {
+    syncDailyTracker();
+    const isEnemy = chest.rarity.kind === "enemy" || Boolean(chest.isAmbush);
+    const prevTier = getWantedTier();
+
+    if (!won) {
+      if ((state.inventory.shield || 0) > 0) {
+        state.inventory.shield -= 1;
+        if (isEnemy) setGlobalEnemyLossCooldown(Date.now());
+        playFeedback("ping");
+        saveProgress();
+        updateHud();
+        showToast(`🛡️ ¡Escudo de Tripulación activado! (${reasonText || "Derrota anulada"})`);
+        return;
+      }
+
+      const isAmbushChest = Boolean(chest.isAmbush) && chest.rarity.kind !== "enemy";
+      if (isAmbushChest) {
+        state.chests = (state.chests || []).filter(c => c.id !== chest.id);
+      } else {
+        chest.opened = true;
+      }
+
+      if (isEnemy) {
+        setGlobalEnemyLossCooldown(Date.now());
+      }
+
+      const chopperMult = hasCrewPerk("chopper_herb") ? 0.9 : 1.0;
+      const fruitBonuses = getDevilFruitBonuses(chest);
+      const relicBonuses = getRelicBonuses(chest);
+      const allyBonusesLoss = getTavernAllyBonuses();
+      const totalPenRed = Math.min(48, (fruitBonuses.penaltyReductionPct || 0) + (relicBonuses.penaltyReductionPct || 0) + (allyBonusesLoss.penaltyReducePct || 0));
+      const fruitPenMult = Math.max(0.52, 1 - totalPenRed / 100);
+      const ambushPenMult = chest.isAmbush ? 1.2 : 1.0;
+      const weatherObjPen = getCurrentWeatherObj();
+      const weatherPenMult = weatherObjPen.penaltyMult || 1.0;
+      const wantedPenMult = prevTier.penaltyMult || 1.0;
+      const pen = Math.round((chest.rarity.penalty || 60) * wantedPenMult * chopperMult * fruitPenMult * ambushPenMult * weatherPenMult) + stakeUsed;
+      state.berries = Math.max(0, state.berries - pen);
+      state.streakCount = 0;
+      state.wantedScore = Math.max(0, state.wantedScore - 1);
+      if (chest.chainMeta) {
+        state.activeChain = null;
+      }
+      playFeedback("trap");
+      updateMissionProgress(chest.rarity.id, false, isEnemy);
+      renderChests();
       saveProgress();
       updateHud();
-      showToast(`🛡️ ¡Escudo de Tripulación activado! (${reasonText || "Derrota anulada"})`);
+      const cdNote = isEnemy ? " · 60s sin ataques enemigos" : "";
+      const ambushNote = isAmbushChest ? " · Cofre emboscada perdido" : "";
+      showToast(`💥 ${reasonText || "Derrota"}: -${pen} Berries${stakeUsed > 0 ? ` (incl. apuesta ${stakeUsed})` : ""}${ambushNote}${cdNote}`);
       return;
     }
 
-    const isAmbushChest = Boolean(chest.isAmbush) && chest.rarity.kind !== "enemy";
-    if (isAmbushChest) {
-      state.chests = (state.chests || []).filter(c => c.id !== chest.id);
+    chest.opened = true;
+    state.openedCount += 1;
+    state.streakCount += 1;
+    state.bestStreak = Math.max(state.bestStreak || 0, state.streakCount);
+    state.wantedScore += isEnemy ? 2 : 1;
+    if (chest.rarity.kind === "enemy") state.enemiesWonCount += 1;
+    if (chest.isAmbush) state.ambushesWonCount = (state.ambushesWonCount || 0) + 1;
+
+    const newTier = getWantedTier();
+    if (newTier.level > prevTier.level) {
+      publishMorgansEdition({
+        tag: "RECOMPENSA",
+        headline: `¡Tu cartel sube a ${newTier.title}!`,
+        subhead: `Recompensa estimada: ${(newTier.bounty || 0).toLocaleString("es-ES")} Berries.`
+      });
+    }
+
+    const sakeMult = state.doubleLootCharges > 0 ? 2 : 1;
+    if (state.doubleLootCharges > 0) {
+      state.doubleLootCharges = Math.max(0, state.doubleLootCharges - 1);
+    }
+
+    const frenzyBonusPct = state.frenzyCharges > 0 ? 15 : 0;
+    if (state.frenzyCharges > 0) {
+      state.frenzyCharges = Math.max(0, state.frenzyCharges - 1);
+    }
+
+    const nowWalkTs = Date.now();
+    const quickWindowMs = 4 * 60 * 1000;
+    if (state.lastEncounterAt && (nowWalkTs - state.lastEncounterAt) <= quickWindowMs) {
+      state.quickWalkStreak = (state.quickWalkStreak || 0) + 1;
     } else {
-      chest.opened = true;
+      state.quickWalkStreak = 1;
+    }
+    state.lastEncounterAt = nowWalkTs;
+    const quickWalkBonus = (state.quickWalkStreak || 0) >= 2 ? Math.min(30, (state.quickWalkStreak - 1) * 8) : 0;
+
+    if (!Array.isArray(state.recentExploreSpots)) state.recentExploreSpots = [];
+    const isFirstVisitSpot = !state.recentExploreSpots.some(
+      o => typeof o.lat === "number" && typeof o.lon === "number" && distanceMeters(o.lat, o.lon, chest.lat, chest.lon) < 180
+    );
+    const firstVisitPct = isFirstVisitSpot ? 12 : 0;
+    state.recentExploreSpots.push({ lat: chest.lat, lon: chest.lon, at: nowWalkTs });
+    if (state.recentExploreSpots.length > 30) {
+      state.recentExploreSpots = state.recentExploreSpots.slice(-30);
     }
 
-    if (isEnemy) {
-      setGlobalEnemyLossCooldown(Date.now());
+    const sealedBonus = chest.sealedBoost ? 20 : (chest.sealedForced ? -10 : 0);
+    const ambushBonusPct = chest.isAmbush ? 18 : 0;
+
+    const protectedMemoriesCount = (state.openedRecord || []).filter(m => m.pinned || m.highlight).length;
+    const memoryBonusPct = Math.min(12, Math.floor(protectedMemoriesCount / 2));
+    const crewBonusPct = Math.min(18, (state.collectedCrew || []).length * 2);
+    let crewRolePct = 0;
+    if (!isEnemy && hasCrewPerk("luffy_spark")) crewRolePct += 4;
+    if (isEnemy && hasCrewPerk("zoro_blade")) crewRolePct += 6;
+    if (hasCrewPerk("brook_soul")) crewRolePct += Math.min(14, state.streakCount * 2);
+    if (hasCrewPerk("jinbe_sea")) crewRolePct += 4;
+    if (hasCrewPerk("sunny_figure")) crewRolePct += 5;
+
+    const weatherObj = getCurrentWeatherObj();
+    const baseReward = Math.round(48 * (chest.rarity.mult || 1));
+    const robinBonus = chest.chainMeta && hasCrewPerk("robin_poneglyph") ? 18 : 0;
+    const relicBonusesWin = getRelicBonuses(chest);
+    const allyBonusesWin = getTavernAllyBonuses(nowWalkTs);
+    const titleObjWin = getEquippedTitleObj();
+    const titleLootPct = titleObjWin?.lootPct || 0;
+    const chainBonus = chest.chainMeta ? (chest.chainMeta.isFinal ? (chest.chainMeta.rewardBonus || 75) : 30) + robinBonus + (relicBonusesWin.chainBonus || 0) : 0;
+    const stakeWinBonus = stakeUsed > 0 ? Math.round(stakeUsed * 1.25) : 0;
+    const fruitBonusesWin = getDevilFruitBonuses(chest);
+    const totalMult = (1 + (state.lootBonusPct + frenzyBonusPct + memoryBonusPct + crewBonusPct + crewRolePct + firstVisitPct + ambushBonusPct + fruitBonusesWin.lootBonusPct + relicBonusesWin.lootBonusPct + titleLootPct) / 100) * sakeMult * (weatherObj.berryMult || 1) * (newTier.lootMult || 1) * (allyBonusesWin.berryMult || 1);
+    const reward = Math.max(8, Math.round(baseReward * totalMult) + chainBonus + stakeWinBonus + quickWalkBonus + sealedBonus);
+    state.berries += reward;
+    state.bestSingleLoot = Math.max(state.bestSingleLoot || 0, reward);
+
+    const placeInfo = resolvePlaceLabel(chest.lat, chest.lon, state.customLandmarks, state.territories);
+    const hasNamedPoi = placeInfo.placeName && !placeInfo.placeName.startsWith("Coordenadas ");
+    const crewMsg = tryCatchCrewMember(chest);
+    const fruitResult = tryCollectDevilFruit(chest);
+    const fruitMsg = fruitResult.msg;
+    const pointerMsg = tryUnlockPointerFromTreasure(chest);
+
+    const isBusterActive = Boolean(chest.isBusterCall || (state.busterCallUntil && Date.now() < state.busterCallUntil));
+    if (isEnemy && isBusterActive) {
+      state.busterCallWonCount = (state.busterCallWonCount || 0) + 1;
+      unlockFunnyAchievement("fa_buster_survivor");
     }
 
-    const chopperMult = hasCrewPerk("chopper_herb") ? 0.9 : 1.0;
-    const fruitBonuses = getDevilFruitBonuses(chest);
-    const relicBonuses = getRelicBonuses(chest);
-    const allyBonusesLoss = getTavernAllyBonuses();
-    const totalPenRed = Math.min(48, (fruitBonuses.penaltyReductionPct || 0) + (relicBonuses.penaltyReductionPct || 0) + (allyBonusesLoss.penaltyReducePct || 0));
-    const fruitPenMult = Math.max(0.52, 1 - totalPenRed / 100);
-    const ambushPenMult = chest.isAmbush ? 1.2 : 1.0;
-    const weatherObjPen = getCurrentWeatherObj();
-    const weatherPenMult = weatherObjPen.penaltyMult || 1.0;
-    const wantedPenMult = prevTier.penaltyMult || 1.0;
-    const pen = Math.round((chest.rarity.penalty || 60) * wantedPenMult * chopperMult * fruitPenMult * ambushPenMult * weatherPenMult) + stakeUsed;
-    state.berries = Math.max(0, state.berries - pen);
-    state.streakCount = 0;
-    state.wantedScore = Math.max(0, state.wantedScore - 1);
-    if (chest.chainMeta) {
-      state.activeChain = null;
-    }
-    playFeedback("trap");
-    updateMissionProgress(chest.rarity.id, false, isEnemy);
-    renderChests();
-    saveProgress();
-    updateHud();
-    const cdNote = isEnemy ? " · 60s sin ataques enemigos" : "";
-    const ambushNote = isAmbushChest ? " · Cofre emboscada perdido" : "";
-    showToast(`💥 ${reasonText || "Derrota"}: -${pen} Berries${stakeUsed > 0 ? ` (incl. apuesta ${stakeUsed})` : ""}${ambushNote}${cdNote}`);
-    return;
-  }
-
-  chest.opened = true;
-  state.openedCount += 1;
-  state.streakCount += 1;
-  state.bestStreak = Math.max(state.bestStreak || 0, state.streakCount);
-  state.wantedScore += isEnemy ? 2 : 1;
-  if (chest.rarity.kind === "enemy") state.enemiesWonCount += 1;
-  if (chest.isAmbush) state.ambushesWonCount = (state.ambushesWonCount || 0) + 1;
-
-  const newTier = getWantedTier();
-  if (newTier.level > prevTier.level) {
-    publishMorgansEdition({
-      tag: "RECOMPENSA",
-      headline: `¡Tu cartel sube a ${newTier.title}!`,
-      subhead: `Recompensa estimada: ${(newTier.bounty || 0).toLocaleString("es-ES")} Berries.`
-    });
-  }
-
-  const sakeMult = state.doubleLootCharges > 0 ? 2 : 1;
-  if (state.doubleLootCharges > 0) {
-    state.doubleLootCharges = Math.max(0, state.doubleLootCharges - 1);
-  }
-
-  const frenzyBonusPct = state.frenzyCharges > 0 ? 15 : 0;
-  if (state.frenzyCharges > 0) {
-    state.frenzyCharges = Math.max(0, state.frenzyCharges - 1);
-  }
-
-  const nowWalkTs = Date.now();
-  const quickWindowMs = 4 * 60 * 1000;
-  if (state.lastEncounterAt && (nowWalkTs - state.lastEncounterAt) <= quickWindowMs) {
-    state.quickWalkStreak = (state.quickWalkStreak || 0) + 1;
-  } else {
-    state.quickWalkStreak = 1;
-  }
-  state.lastEncounterAt = nowWalkTs;
-  const quickWalkBonus = (state.quickWalkStreak || 0) >= 2 ? Math.min(30, (state.quickWalkStreak - 1) * 8) : 0;
-
-  if (!Array.isArray(state.recentExploreSpots)) state.recentExploreSpots = [];
-  const isFirstVisitSpot = !state.recentExploreSpots.some(
-    o => typeof o.lat === "number" && typeof o.lon === "number" && distanceMeters(o.lat, o.lon, chest.lat, chest.lon) < 180
-  );
-  const firstVisitPct = isFirstVisitSpot ? 12 : 0;
-  state.recentExploreSpots.push({ lat: chest.lat, lon: chest.lon, at: nowWalkTs });
-  if (state.recentExploreSpots.length > 30) {
-    state.recentExploreSpots = state.recentExploreSpots.slice(-30);
-  }
-
-  const sealedBonus = chest.sealedBoost ? 20 : (chest.sealedForced ? -10 : 0);
-  const ambushBonusPct = chest.isAmbush ? 18 : 0;
-
-  const protectedMemoriesCount = (state.openedRecord || []).filter(m => m.pinned || m.highlight).length;
-  const memoryBonusPct = Math.min(12, Math.floor(protectedMemoriesCount / 2));
-  const crewBonusPct = Math.min(18, (state.collectedCrew || []).length * 2);
-  let crewRolePct = 0;
-  if (!isEnemy && hasCrewPerk("luffy_spark")) crewRolePct += 4;
-  if (isEnemy && hasCrewPerk("zoro_blade")) crewRolePct += 6;
-  if (hasCrewPerk("brook_soul")) crewRolePct += Math.min(14, state.streakCount * 2);
-  if (hasCrewPerk("jinbe_sea")) crewRolePct += 4;
-  if (hasCrewPerk("sunny_figure")) crewRolePct += 5;
-
-  const weatherObj = getCurrentWeatherObj();
-  const baseReward = Math.round(48 * (chest.rarity.mult || 1));
-  const robinBonus = chest.chainMeta && hasCrewPerk("robin_poneglyph") ? 18 : 0;
-  const relicBonusesWin = getRelicBonuses(chest);
-  const allyBonusesWin = getTavernAllyBonuses(nowWalkTs);
-  const titleObjWin = getEquippedTitleObj();
-  const titleLootPct = titleObjWin?.lootPct || 0;
-  const chainBonus = chest.chainMeta ? (chest.chainMeta.isFinal ? (chest.chainMeta.rewardBonus || 75) : 30) + robinBonus + (relicBonusesWin.chainBonus || 0) : 0;
-  const stakeWinBonus = stakeUsed > 0 ? Math.round(stakeUsed * 1.25) : 0;
-  const fruitBonusesWin = getDevilFruitBonuses(chest);
-  const totalMult = (1 + (state.lootBonusPct + frenzyBonusPct + memoryBonusPct + crewBonusPct + crewRolePct + firstVisitPct + ambushBonusPct + fruitBonusesWin.lootBonusPct + relicBonusesWin.lootBonusPct + titleLootPct) / 100) * sakeMult * (weatherObj.berryMult || 1) * (newTier.lootMult || 1) * (allyBonusesWin.berryMult || 1);
-  const reward = Math.max(8, Math.round(baseReward * totalMult) + chainBonus + stakeWinBonus + quickWalkBonus + sealedBonus);
-  state.berries += reward;
-  state.bestSingleLoot = Math.max(state.bestSingleLoot || 0, reward);
-
-  const placeInfo = resolvePlaceLabel(chest.lat, chest.lon, state.customLandmarks, state.territories);
-  const hasNamedPoi = placeInfo.placeName && !placeInfo.placeName.startsWith("Coordenadas ");
-  const crewMsg = tryCatchCrewMember(chest);
-  const fruitResult = tryCollectDevilFruit(chest);
-  const fruitMsg = fruitResult.msg;
-  const pointerMsg = tryUnlockPointerFromTreasure(chest);
-
-  const isBusterActive = Boolean(chest.isBusterCall || (state.busterCallUntil && Date.now() < state.busterCallUntil));
-  if (isEnemy && isBusterActive) {
-    state.busterCallWonCount = (state.busterCallWonCount || 0) + 1;
-    unlockFunnyAchievement("fa_buster_survivor");
-  }
-
-  let flashMsg = "";
-  if (state.flashBounty && !state.flashBounty.completed) {
-    if (Date.now() > state.flashBounty.expiresAt) {
-      state.flashBounty = null;
-      flashMsg = " · ⌛ Encargo flash caducado";
-    } else if (state.flashBounty.kind === "any" || (state.flashBounty.kind === "enemy" && isEnemy)) {
-      state.flashBounty.progress = (state.flashBounty.progress || 0) + 1;
-      if (state.flashBounty.progress >= state.flashBounty.target) {
-        state.flashBounty.completed = true;
-        state.flashBountyDoneCount = (state.flashBountyDoneCount || 0) + 1;
-        state.berries += state.flashBounty.reward;
-        unlockFunnyAchievement("fa_flash_hero");
-        flashMsg = ` · 📞 ¡Encargo flash completado (+${state.flashBounty.reward} 💰)!`;
+    let flashMsg = "";
+    if (state.flashBounty && !state.flashBounty.completed) {
+      if (Date.now() > state.flashBounty.expiresAt) {
         state.flashBounty = null;
+        flashMsg = " · ⌛ Encargo flash caducado";
+      } else if (state.flashBounty.kind === "any" || (state.flashBounty.kind === "enemy" && isEnemy)) {
+        state.flashBounty.progress = (state.flashBounty.progress || 0) + 1;
+        if (state.flashBounty.progress >= state.flashBounty.target) {
+          state.flashBounty.completed = true;
+          state.flashBountyDoneCount = (state.flashBountyDoneCount || 0) + 1;
+          state.berries += state.flashBounty.reward;
+          unlockFunnyAchievement("fa_flash_hero");
+          flashMsg = ` · 📞 ¡Encargo flash completado (+${state.flashBounty.reward} 💰)!`;
+          state.flashBounty = null;
+        }
       }
     }
-  }
 
-  let buggyQuip = "";
-  if (isEnemy && String(chest.title).includes("Buggy") && Math.random() < 0.35) {
-    buggyQuip = ' · 🤡 Buggy: "¡¿Quién dijo narizotas?!"';
-  }
-  checkEasterEggs("open");
-
-  let extraMsg = "";
-  let relicEpic = null;
-  if ((chest.rarity.id === "gold" || chest.rarity.id === "cursed") && Math.random() < 0.34) {
-    if (!Array.isArray(state.relics)) state.relics = [];
-    const pickDef = RELIC_CATALOG[Math.floor(Math.random() * RELIC_CATALOG.length)];
-    const existingRel = state.relics.find(x => (typeof x === "string" ? x === pickDef.name : x.id === pickDef.id));
-    if (!existingRel) {
-      state.relics.unshift({
-        id: pickDef.id,
-        name: pickDef.name,
-        count: 1,
-        foundAt: Date.now(),
-        fromLabel: chest.title
-      });
-      extraMsg = ` · 🏺 ¡Reliquia nueva: ${pickDef.emoji} ${pickDef.name}!`;
-      relicEpic = {
-        kind: "relic",
-        isAwakening: false,
-        emoji: pickDef.emoji || "🏺",
-        name: pickDef.name,
-        rarityLabel: pickDef.rarity || "Reliquia",
-        effectText: pickDef.desc || pickDef.effect || "Reliquia añadida a tu tesoro."
-      };
-    } else if (typeof existingRel === "object") {
-      existingRel.count = (existingRel.count || 1) + 1;
-      extraMsg = ` · 🏺 +1 ${pickDef.name} (x${existingRel.count})`;
+    let buggyQuip = "";
+    if (isEnemy && String(chest.title).includes("Buggy") && Math.random() < 0.35) {
+      buggyQuip = ' · 🤡 Buggy: "¡¿Quién dijo narizotas?!"';
     }
-  } else if (Math.random() < 0.25) {
-    state.inventory.rum = (state.inventory.rum || 0) + 1;
-    extraMsg = " · +1 Sake de Binks";
-  }
+    checkEasterEggs("open");
 
-  const memItem = {
-    title: chest.title,
-    rarity: chest.isAmbush ? `${chest.rarity.name} · Emboscada` : chest.rarity.name,
-    at: nowWalkTs,
-    lat: chest.lat,
-    lon: chest.lon,
-    placeName: placeInfo.placeName,
-    pinned: Boolean(hasNamedPoi || chest.isAmbush),
-    highlight: Boolean(hasNamedPoi),
-    highlightName: hasNamedPoi ? placeInfo.placeName : null
-  };
-  state.openedRecord = pruneMemoriesSmart([memItem, ...(state.openedRecord || [])]);
+    let extraMsg = "";
+    let relicEpic = null;
+    if ((chest.rarity.id === "gold" || chest.rarity.id === "cursed") && Math.random() < 0.34) {
+      if (!Array.isArray(state.relics)) state.relics = [];
+      const pickDef = RELIC_CATALOG[Math.floor(Math.random() * RELIC_CATALOG.length)];
+      const existingRel = state.relics.find(x => (typeof x === "string" ? x === pickDef.name : x.id === pickDef.id));
+      if (!existingRel) {
+        state.relics.unshift({
+          id: pickDef.id,
+          name: pickDef.name,
+          count: 1,
+          foundAt: Date.now(),
+          fromLabel: chest.title
+        });
+        extraMsg = ` · 🏺 ¡Reliquia nueva: ${pickDef.emoji} ${pickDef.name}!`;
+        relicEpic = {
+          kind: "relic",
+          isAwakening: false,
+          emoji: pickDef.emoji || "🏺",
+          name: pickDef.name,
+          rarityLabel: pickDef.rarity || "Reliquia",
+          effectText: pickDef.desc || pickDef.effect || "Reliquia añadida a tu tesoro."
+        };
+      } else if (typeof existingRel === "object") {
+        existingRel.count = (existingRel.count || 1) + 1;
+        extraMsg = ` · 🏺 +1 ${pickDef.name} (x${existingRel.count})`;
+      }
+    } else if (Math.random() < 0.25) {
+      state.inventory.rum = (state.inventory.rum || 0) + 1;
+      extraMsg = " · +1 Sake de Binks";
+    }
 
-  let chainMsg = "";
-  if (chest.chainMeta) {
-    if (!chest.chainMeta.isFinal) {
-      void spawnChainNextStep(chest.lat, chest.lon, chest.chainMeta.step + 1, chest.chainMeta.totalSteps, chest.chainMeta.rewardBonus);
-      chainMsg = ` · Siguiente pista (${chest.chainMeta.step + 1}/${chest.chainMeta.totalSteps})`;
+    const memItem = {
+      title: chest.title,
+      rarity: chest.isAmbush ? `${chest.rarity.name} · Emboscada` : chest.rarity.name,
+      at: nowWalkTs,
+      lat: chest.lat,
+      lon: chest.lon,
+      placeName: placeInfo.placeName,
+      pinned: Boolean(hasNamedPoi || chest.isAmbush),
+      highlight: Boolean(hasNamedPoi),
+      highlightName: hasNamedPoi ? placeInfo.placeName : null
+    };
+    state.openedRecord = pruneMemoriesSmart([memItem, ...(state.openedRecord || [])]);
+
+    let chainMsg = "";
+    if (chest.chainMeta) {
+      if (!chest.chainMeta.isFinal) {
+        void spawnChainNextStep(chest.lat, chest.lon, chest.chainMeta.step + 1, chest.chainMeta.totalSteps, chest.chainMeta.rewardBonus);
+        chainMsg = ` · Siguiente pista (${chest.chainMeta.step + 1}/${chest.chainMeta.totalSteps})`;
+      } else {
+        state.chainsCompleted += 1;
+        state.activeChain = null;
+        publishMorgansEdition({
+          tag: "TESORO",
+          headline: `¡Búsqueda del tesoro #${state.chainsCompleted} completada!`,
+          subhead: `Botín reclamado en ${placeInfo.placeName}.`
+        });
+        chainMsg = " · ¡Búsqueda del tesoro completada!";
+      }
+    }
+
+    updateMissionProgress(chest.rarity.id, true, isEnemy);
+    playFeedback("open");
+    renderChests();
+    renderMemories();
+    saveProgress();
+    updateHud();
+    const funnyMilestoneMsg = evaluateFunnyMilestones(true, chest);
+    const tagBits = [
+      isFirstVisitSpot ? "🆕 +12%" : "",
+      quickWalkBonus > 0 ? `⚡ Paseo x${state.quickWalkStreak} +${quickWalkBonus}` : "",
+      chest.sealedBoost ? "🔓 Cerrojo +20" : (chest.sealedForced ? "🔒 Forzado -10" : ""),
+      chest.isAmbush ? "⚠️ +18%" : "",
+      stakeWinBonus > 0 ? `🎲 +${stakeWinBonus}` : ""
+    ].filter(Boolean).join(" · ");
+    const summaryToast = `+${reward} Berries${tagBits ? ` (${tagBits})` : ""}${crewMsg}${fruitMsg}${pointerMsg}${flashMsg}${buggyQuip}${funnyMilestoneMsg}${extraMsg}${chainMsg}`;
+
+    const celebration = fruitResult.epic || relicEpic;
+    isFinalizingEncounter = false;
+
+    if (celebration) {
+      pendingEpicCelebration = celebration;
+      showEpicDropCelebration(celebration, () => {
+        pendingEpicCelebration = null;
+        showToast(summaryToast);
+      });
     } else {
-      state.chainsCompleted += 1;
-      state.activeChain = null;
-      publishMorgansEdition({
-        tag: "TESORO",
-        headline: `¡Búsqueda del tesoro #${state.chainsCompleted} completada!`,
-        subhead: `Botín reclamado en ${placeInfo.placeName}.`
-      });
-      chainMsg = " · ¡Búsqueda del tesoro completada!";
-    }
-  }
-
-  updateMissionProgress(chest.rarity.id, true, isEnemy);
-  playFeedback("open");
-  renderChests();
-  renderMemories();
-  saveProgress();
-  updateHud();
-  const funnyMilestoneMsg = evaluateFunnyMilestones(true, chest);
-  const tagBits = [
-    isFirstVisitSpot ? "🆕 +12%" : "",
-    quickWalkBonus > 0 ? `⚡ Paseo x${state.quickWalkStreak} +${quickWalkBonus}` : "",
-    chest.sealedBoost ? "🔓 Cerrojo +20" : (chest.sealedForced ? "🔒 Forzado -10" : ""),
-    chest.isAmbush ? "⚠️ +18%" : "",
-    stakeWinBonus > 0 ? `🎲 +${stakeWinBonus}` : ""
-  ].filter(Boolean).join(" · ");
-  const summaryToast = `+${reward} Berries${tagBits ? ` (${tagBits})` : ""}${crewMsg}${fruitMsg}${pointerMsg}${flashMsg}${buggyQuip}${funnyMilestoneMsg}${extraMsg}${chainMsg}`;
-
-  const celebration = fruitResult.epic || relicEpic;
-  if (celebration) {
-    pendingEpicCelebration = celebration;
-    showEpicDropCelebration(celebration, () => {
-      pendingEpicCelebration = null;
+      isClosingSheetInternally = true;
+      try {
+        closeSheet();
+      } finally {
+        isClosingSheetInternally = false;
+      }
       showToast(summaryToast);
-    });
-  } else {
-    showToast(summaryToast);
+    }
+    return;
+  } finally {
+    isFinalizingEncounter = false;
+    isClosingSheetInternally = true;
+    try {
+      if (!pendingEpicCelebration) closeSheet();
+    } finally {
+      isClosingSheetInternally = false;
+    }
   }
 }
 
