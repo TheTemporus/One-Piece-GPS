@@ -166,7 +166,7 @@ function refreshTerritoryViews(terrId = activeManagedTerritoryId) {
     return;
   }
 
-  onRenderInventorySheet();
+  onRenderInventorySheet("territories");
 }
 
 export function getGlobalEnemyCooldownRemainingMs(nowTs = Date.now()) {
@@ -298,7 +298,7 @@ export function confirmAndSellTerritory(terrId, onAfterSell = null) {
     isClosingSheetInternally = false;
   }
 
-  onRenderInventorySheet();
+  onRenderInventorySheet("territories");
   if (typeof onAfterSell === "function") onAfterSell(earned);
   return true;
 }

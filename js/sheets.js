@@ -276,7 +276,7 @@ export function renderMissionsSheet() {
   `);
 }
 
-export function renderInventorySheet() {
+export function renderInventorySheet(openSection = "inventory") {
   syncDailyTracker();
   const today = getLocalDayKey();
   const invEntries = Object.entries(ITEM_CATALOG).map(([id, meta]) => {
@@ -442,14 +442,14 @@ export function renderInventorySheet() {
       <button class="close-btn" onclick="closeSheet()">✕</button>
     </div>
 
-    <details class="accordion-box" open>
+    <details class="accordion-box" ${openSection === "inventory" ? "open" : ""}>
       <summary>🎒 Mochila de Objetos (${Object.values(state.inventory || {}).reduce((a, b) => a + (b || 0), 0)})</summary>
       <div class="accordion-body">
         ${invEntries}
       </div>
     </details>
 
-    <details class="accordion-box">
+    <details class="accordion-box" ${openSection === "territories" ? "open" : ""}>
       <summary>🏴‍☠️ Territorios (${terrList.length}/${MAX_TERRITORIES})</summary>
       <div class="accordion-body">
         ${terrHtml}
